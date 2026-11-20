@@ -1,0 +1,235 @@
+{
+  "checkedAt": "2026-11-19T19:06:44.424Z",
+  "season": 2027,
+  "phase": "regular",
+  "scoringBasis": "existing NBA Group league settings; Draft API overrides with authorized frozen slate rules",
+  "settings": {},
+  "totalCatalog": 673,
+  "activeCatalog": 608,
+  "resolvedActive": 547,
+  "verified": 464,
+  "missing": 144,
+  "bulkFreshness": "fresh",
+  "bulkFetchedAt": "2026-11-19T19:06:44.389Z",
+  "sample": [
+    {
+      "playerId": 78,
+      "name": "Jaylen Brown",
+      "nbaId": "1627759",
+      "espnId": "3917376",
+      "identity": "resolved",
+      "position": "F/C",
+      "seasonGp": 14,
+      "fpPerGame": 36.9,
+      "basis": "published_season",
+      "totals": {
+        "points": 316,
+        "rebounds": 93,
+        "assists": 50,
+        "steals": 18,
+        "blocks": 7,
+        "turnovers": 36,
+        "minutes": 485,
+        "fantasy_points": 516.6
+      },
+      "averages": {
+        "points": 22.571428571428573,
+        "rebounds": 6.642857142857143,
+        "assists": 3.5714285714285716,
+        "steals": 1.2857142857142858,
+        "blocks": 0.5,
+        "turnovers": 2.5714285714285716,
+        "minutes": 34.642857142857146,
+        "fantasy_points": 36.9
+      }
+    },
+    {
+      "playerId": 41,
+      "name": "LaMelo Ball",
+      "nbaId": "1630163",
+      "espnId": "4432816",
+      "identity": "resolved",
+      "position": "G",
+      "seasonGp": 15,
+      "fpPerGame": 31.113333333333337,
+      "basis": "published_season",
+      "totals": {
+        "points": 266,
+        "rebounds": 61,
+        "assists": 83,
+        "steals": 28,
+        "blocks": 1,
+        "turnovers": 55,
+        "minutes": 415,
+        "fantasy_points": 466.70000000000005
+      },
+      "averages": {
+        "points": 17.733333333333334,
+        "rebounds": 4.066666666666666,
+        "assists": 5.533333333333333,
+        "steals": 1.8666666666666667,
+        "blocks": 0.06666666666666667,
+        "turnovers": 3.6666666666666665,
+        "minutes": 27.666666666666668,
+        "fantasy_points": 31.113333333333337
+      }
+    },
+    {
+      "playerId": 438,
+      "name": "Julius Randle",
+      "nbaId": "203944",
+      "espnId": "3064514",
+      "identity": "resolved",
+      "position": "F/C",
+      "seasonGp": 14,
+      "fpPerGame": 33.478571428571435,
+      "basis": "published_season",
+      "totals": {
+        "points": 289,
+        "rebounds": 81,
+        "assists": 65,
+        "steals": 14,
+        "blocks": 3,
+        "turnovers": 49,
+        "minutes": 456,
+        "fantasy_points": 468.70000000000005
+      },
+      "averages": {
+        "points": 20.642857142857142,
+        "rebounds": 5.785714285714286,
+        "assists": 4.642857142857143,
+        "steals": 1,
+        "blocks": 0.21428571428571427,
+        "turnovers": 3.5,
+        "minutes": 32.57142857142857,
+        "fantasy_points": 33.478571428571435
+      }
+    },
+    {
+      "playerId": 224,
+      "name": "Tyler Herro",
+      "nbaId": "1629639",
+      "espnId": "4395725",
+      "identity": "resolved",
+      "position": "G",
+      "seasonGp": 14,
+      "fpPerGame": 30.692857142857143,
+      "basis": "published_season",
+      "totals": {
+        "points": 272,
+        "rebounds": 56,
+        "assists": 59,
+        "steals": 13,
+        "blocks": 3,
+        "turnovers": 30,
+        "minutes": 420,
+        "fantasy_points": 429.7
+      },
+      "averages": {
+        "points": 19.428571428571427,
+        "rebounds": 4,
+        "assists": 4.214285714285714,
+        "steals": 0.9285714285714286,
+        "blocks": 0.21428571428571427,
+        "turnovers": 2.142857142857143,
+        "minutes": 30,
+        "fantasy_points": 30.692857142857143
+      }
+    },
+    {
+      "playerId": 646,
+      "name": "Cameron Boozer",
+      "nbaId": "1643409",
+      "espnId": "5041935",
+      "identity": "resolved",
+      "position": "F/C",
+      "seasonGp": 15,
+      "fpPerGame": 36.013333333333335,
+      "basis": "published_season",
+      "totals": {
+        "points": 249,
+        "rebounds": 141,
+        "assists": 80,
+        "steals": 13,
+        "blocks": 11,
+        "turnovers": 46,
+        "minutes": 466,
+        "fantasy_points": 540.2
+      },
+      "averages": {
+        "points": 16.6,
+        "rebounds": 9.4,
+        "assists": 5.333333333333333,
+        "steals": 0.8666666666666667,
+        "blocks": 0.7333333333333333,
+        "turnovers": 3.066666666666667,
+        "minutes": 31.066666666666666,
+        "fantasy_points": 36.013333333333335
+      }
+    },
+    {
+      "playerId": 644,
+      "name": "AJ Dybantsa",
+      "nbaId": "1643407",
+      "espnId": "5142718",
+      "identity": "resolved",
+      "position": "F/C",
+      "seasonGp": 12,
+      "fpPerGame": 28.441666666666666,
+      "basis": "published_season",
+      "totals": {
+        "points": 195,
+        "rebounds": 79,
+        "assists": 27,
+        "steals": 15,
+        "blocks": 4,
+        "turnovers": 27,
+        "minutes": 406,
+        "fantasy_points": 341.3
+      },
+      "averages": {
+        "points": 16.25,
+        "rebounds": 6.583333333333333,
+        "assists": 2.25,
+        "steals": 1.25,
+        "blocks": 0.3333333333333333,
+        "turnovers": 2.25,
+        "minutes": 33.833333333333336,
+        "fantasy_points": 28.441666666666666
+      }
+    },
+    {
+      "playerId": 645,
+      "name": "Darryn Peterson",
+      "nbaId": "1643408",
+      "espnId": "5041955",
+      "identity": "resolved",
+      "position": "G",
+      "seasonGp": 16,
+      "fpPerGame": 28.6375,
+      "basis": "published_season",
+      "totals": {
+        "points": 264,
+        "rebounds": 66,
+        "assists": 58,
+        "steals": 18,
+        "blocks": 11,
+        "turnovers": 30,
+        "minutes": 489,
+        "fantasy_points": 458.2
+      },
+      "averages": {
+        "points": 16.5,
+        "rebounds": 4.125,
+        "assists": 3.625,
+        "steals": 1.125,
+        "blocks": 0.6875,
+        "turnovers": 1.875,
+        "minutes": 30.5625,
+        "fantasy_points": 28.6375
+      }
+    }
+  ],
+  "readRequests": 10,
+  "databaseWrites": 0
+}

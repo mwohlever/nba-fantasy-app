@@ -55,6 +55,9 @@ export type PlayerPoolProps = {
   rosterSlots?: RosterSlotConfig[];
   selectedSeason: string;
   centerSeason?: number;
+  onCenterSeasonChange?: (season: number) => void;
+  slateAvailabilityReady?: boolean;
+  slateAvailabilityError?: string;
   slateId?: number | null;
   nflSeason?: string;
   // Only Draft Order supplies this fixed-target interaction.
@@ -340,7 +343,9 @@ function DraftPlayerBrowser(props: PlayerPoolProps) {
   } = props;
   const { selectedSport: contextSport } = useSelectedSport();
   const selectedSport = props.sport ?? contextSport;
-  const [professionalResearchSeason, setProfessionalResearchSeason] = useState(props.centerSeason ?? professionalSeason(selectedSport === "nfl" ? "nfl" : "nba"));
+  const [localResearchSeason, setLocalResearchSeason] = useState(props.centerSeason ?? professionalSeason(selectedSport === "nfl" ? "nfl" : "nba"));
+  const professionalResearchSeason = props.onCenterSeasonChange ? props.centerSeason ?? localResearchSeason : localResearchSeason;
+  const setProfessionalResearchSeason = props.onCenterSeasonChange ?? setLocalResearchSeason;
   const centerEnabled = playerCenterEnabled() && selectedSport !== "golf";
   const { groupContext } = useGroupContext();
   const isGolf = selectedSport === "golf";
@@ -458,10 +463,10 @@ function DraftPlayerBrowser(props: PlayerPoolProps) {
   }, [isNfl, positionFilter, researchMode]);
 
   useEffect(() => {
-    // NFL Draft owns its initial slate filter and keeps the user’s choice when
-    // the pool remounts. Preserve the existing defaults for other sports.
-    if (!isNfl) setOnSlateOnly(false);
-  }, [isNfl, setOnSlateOnly]);
+    // Professional Draft pool choices belong to the owning draft session.
+    // Only Golf retains its legacy All Players initialization.
+    if (isGolf) setOnSlateOnly(false);
+  }, [isGolf, setOnSlateOnly]);
 
   useEffect(() => {
     setResearchMode(

@@ -5,6 +5,9 @@ import {
   useState,
 } from "react";
 
+import { useGroupContext } from "@/components/providers/GroupProvider";
+import { matchesDraftSlate } from "@/lib/lineups/draftBrowser";
+import { useDraftBrowserState } from "@/lib/lineups/useDraftBrowserState";
 import PlayerPool from "@/components/lineups/PlayerPool";
 import {
   canPlayerFillRosterSlot,
@@ -74,6 +77,8 @@ type Props = {
   nflSeason?: string;
   slateId?: number | null;
   centerSeason?: number;
+  onCenterSeasonChange?: (season: number) => void;
+  slateAvailabilityError?: string;
 
   rosterSlots?:
     RosterSlotConfig[];
@@ -102,19 +107,17 @@ export default function SlotDraftModal({
   nflSeason,
   slateId,
   centerSeason,
+  onCenterSeasonChange,
+  slateAvailabilityError,
   rosterSlots = [],
   hidden = false,
   isAssigningPlayer,
 }: Props) {
-  const [
-    searchTerm,
-    setSearchTerm,
-  ] = useState("");
-
-  const [
-    onSlateOnly,
-    setOnSlateOnly,
-  ] = useState(sport === "nfl");
+  const { groupContext } = useGroupContext();
+  const browserScope = JSON.stringify([groupContext?.group.id, sport, slateId]);
+  const professional = sport === "nba" || sport === "nfl";
+  const [searchTerm, setSearchTerm] = useDraftBrowserState<string>(browserScope, "");
+  const [onSlateOnly, setOnSlateOnly] = useDraftBrowserState<boolean>(browserScope, professional);
 
   /*
    * Position is intentionally fixed to the roster slot.
@@ -207,13 +210,13 @@ export default function SlotDraftModal({
             return false;
           }
 
-          if (onSlateOnly && sport === "nfl" && !slateAvailabilityReady) {
+          if (professional && !matchesDraftSlate(onSlateOnly, slateAvailabilityReady, availablePlayerIdSet, player.id)) {
             return false;
           }
 
           if (
             onSlateOnly &&
-            (sport === "nfl" || !isAvailabilityLoading) &&
+            (!professional && !isAvailabilityLoading) &&
             !availablePlayerIdSet.has(
               player.id,
             )
@@ -226,7 +229,7 @@ export default function SlotDraftModal({
       );
     }, [
       targetDraftSlot,
-      sport,
+      professional,
       slateAvailabilityReady,
       rosterSlots,
       players,
@@ -347,6 +350,9 @@ export default function SlotDraftModal({
         >
           <PlayerPool
             sport={sport}
+            onCenterSeasonChange={onCenterSeasonChange}
+            slateAvailabilityReady={slateAvailabilityReady}
+            slateAvailabilityError={slateAvailabilityError}
             players={
               players
             }
@@ -360,7 +366,7 @@ export default function SlotDraftModal({
               setSearchTerm
             }
             positionFilter={
-              sport === "nfl" ? targetDraftSlot.positionGroup as PositionFilter : positionFilter
+              professional ? targetDraftSlot.positionGroup as PositionFilter : positionFilter
             }
             setPositionFilter={
               setPositionFilter

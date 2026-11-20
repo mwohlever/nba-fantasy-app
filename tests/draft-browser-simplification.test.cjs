@@ -50,8 +50,8 @@ for (const sport of ['nba', 'nfl']) {
     assert.equal(button(tree, 'Game Stats').props['aria-pressed'], true);
     if (enabled) {
       const c = host(Center), browser = find(c.render(find(tree, Center).props), Browser), b = host(Browser), body = b.render(browser.props);
-      const window = find(body, WindowControl); assert.ok(window);
-      assert.deepEqual(nodes(WindowControl(window.props)).filter(n => n.type === 'button').map(text), ['Last game', 'Last 3', 'Last 5', 'Season']);
+      assert.equal(find(body, WindowControl), undefined);
+      assert.equal(browser.props.seasonOnly, true);
       assert.ok(nodes(body).some(n => n.props?.['aria-label'] === 'Stat sort'));
       assert.ok(nodes(body).some(n => n.props?.['aria-label'] === 'Position filter'));
       assert.ok(button(browser.props.extras, 'On slate')); assert.ok(button(browser.props.extras, 'All players'));
@@ -98,17 +98,12 @@ for (const sport of ['nba', 'nfl']) {
   });
 }
 
-test('NFL season totals stay under Game Stats with their source year and total-based ordering', async () => {
+test('NFL Game Stats uses the season-only browser and retains explicit season selection', async () => {
   const s = await setup('nfl');
-  const source = () => nodes(s.render()).find(n => n.props?.['aria-label'] === 'Game Stats source');
-  assert.match(text(source()), /2025\s+season totals/);
-  source().props.onChange({ target: { value: 'totals' } }); s.h.render(s.props, true);
-  const sort = nodes(s.render()).find(n => n.props?.['aria-label'] === 'Draft player sort'); sort.props.onChange({ target: { value: 'nfl_pass_yd' } });
-  const cards = () => nodes(s.render()).filter(n => n.props?.['aria-label']?.startsWith('Select '));
-  assert.equal(cards()[0].props['aria-label'], 'Select Beta'); assert.match(text(s.render()), /2025 regular-season stats · Totals/);
-  nodes(s.render()).find(n => n.props?.['aria-label'] === 'Change NFL stat sort direction').props.onClick();
-  assert.equal(cards()[0].props['aria-label'], 'Select Alpha');
-  assert.equal(button(s.render(), 'Game Stats').props['aria-pressed'], true); assert.equal(button(s.render(), 'Season Stats'), undefined);
-  source().props.onChange({ target: { value: 'games' } }); assert.ok(find(s.render(), Center));
-  assert.equal(find(s.render(), Center).props.centerSeason, 2026); assert.deepEqual(s.calls, []); s.close();
+  assert.equal(nodes(s.render()).find(n => n.props?.['aria-label'] === 'Game Stats source'), undefined);
+  assert.equal(find(s.render(), Center).props.centerSeason, 2026);
+  nodes(s.render()).find(n => n.props?.['aria-label'] === 'Draft research season').props.onChange({ target: { value: '2025' } });
+  assert.equal(find(s.render(), Center).props.centerSeason, 2025);
+  assert.equal(button(s.render(), 'Game Stats').props['aria-pressed'], true);
+  assert.deepEqual(s.calls, []); s.close();
 });

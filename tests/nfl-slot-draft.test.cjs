@@ -20,6 +20,6 @@ test('K/DST slot positions reach the shared supported-sort policy rather than of
 test('existing explicit slot assignment and failure handling are preserved',async()=>{
  const s=setup();let success=false;s.props.handleAssignPlayerToTeam=async(...args)=>{s.assignments.push(args);return success;};await s.pool().slotDraftContext.onDraftPlayer(players[0]);assert.deepEqual(s.changes,[]);success=true;await s.pool().slotDraftContext.onDraftPlayer(players[0]);assert.deepEqual(s.assignments[1],[players[0],9,{position:'QB',slotIndex:0}]);assert.deepEqual(s.changes,[null]);s.h.unmount();
 });
-test('NBA slot default and position context remain unchanged',()=>{
- const s=setup({sport:'nba',players:[{id:1,name:'Guard',position_group:'G'},{id:3,name:'Other guard',position_group:'G'}],targetDraftSlot:{teamId:9,teamName:'Fixture team',positionGroup:'G',slotIndex:0},rosterSlots:[{position:'G',slot_count:2}]});assert.equal(s.pool().onSlateOnly,false);assert.equal(s.pool().positionFilter,'All');assert.deepEqual(s.pool().filteredPlayers.map(p=>p.id),[1,3]);s.h.unmount();
+test('NBA slot adopts slate-only default and fixed canonical position context',()=>{
+ const s=setup({sport:'nba',players:[{id:1,name:'Guard',position_group:'G'},{id:3,name:'Other guard',position_group:'G'}],targetDraftSlot:{teamId:9,teamName:'Fixture team',positionGroup:'G',slotIndex:0},rosterSlots:[{position:'G',slot_count:2}]});assert.equal(s.pool().onSlateOnly,true);assert.equal(s.pool().positionFilter,'G');assert.deepEqual(s.pool().filteredPlayers.map(p=>p.id),[1]);s.h.unmount();
 });

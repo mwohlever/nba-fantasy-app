@@ -1,5 +1,7 @@
 "use client";
 import DraftOrder from "./DraftOrder";
+import { matchesDraftSlate } from "@/lib/lineups/draftBrowser";
+import { useDraftBrowserState } from "@/lib/lineups/useDraftBrowserState";
 import { effectiveDraftPick, draftStateLabel, type DraftPick, type DraftHistory } from "@/lib/lineups/draftHistory";
 
 import { usePathname, useSearchParams } from "next/navigation";
@@ -136,9 +138,12 @@ export default function LineupBuilder({
   const [isDraftingPlayerHistoryLoading, setIsDraftingPlayerHistoryLoading] =
     useState(false);
 
-  const [searchTerm, setSearchTerm] = useState("");
-  const [positionFilter, setPositionFilter] = useState<PositionFilter>("All");
-  const [onSlateOnly, setOnSlateOnly] = useState(isDraftPage && draftSport === "nfl");
+  const browserScope = isDraftPage ? JSON.stringify([draftGroupId, draftSport, selectedSlateId]) : "non-draft";
+  const professionalDraft = isDraftPage && (draftSport === "nba" || draftSport === "nfl");
+  const [searchTerm, setSearchTerm] = useDraftBrowserState<string>(browserScope, "");
+  const [positionFilter, setPositionFilter] = useDraftBrowserState<PositionFilter>(browserScope, "All");
+  const [onSlateOnly, setOnSlateOnly] = useDraftBrowserState<boolean>(browserScope, professionalDraft);
+  const [nbaResearchSeason, setNbaResearchSeason] = useDraftBrowserState<number>(browserScope, professionalSeason("nba"));
   const [viewMode] = useState<ViewMode>(defaultViewMode ?? "scoring");
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
   const [refreshTimestamp, setRefreshTimestamp] = useState<{ scope: string; value: string } | null>(null);
@@ -695,8 +700,8 @@ export default function LineupBuilder({
     );
   }, [orderedTeamsForSlate]);
 
-  const nflDraftSlateOnly = isDraftPage && draftSport === "nfl" && onSlateOnly;
-  const nflDraftAvailabilityReady = draftContext?.scope === refreshScopeKey;
+  const professionalDraftSlateOnly = professionalDraft && onSlateOnly;
+  const draftAvailabilityReady = draftContext?.scope === refreshScopeKey;
   const filteredPlayers = useMemo(() => {
     return players
       .filter((player) => {
@@ -722,10 +727,10 @@ export default function LineupBuilder({
           }
         }
 
-        // NFL Draft availability and context are accepted together after full
-        // scope validation. Never show the broader pool while a slate is unknown.
-        if (nflDraftSlateOnly) {
-          return nflDraftAvailabilityReady && availablePlayerIdSet.has(player.id);
+        // Both professional Draft browsers accept availability with the exact
+        // Group/sport/slate context. Loading never expands the visible pool.
+        if (professionalDraftSlateOnly) {
+          return matchesDraftSlate(onSlateOnly, draftAvailabilityReady, availablePlayerIdSet, player.id);
         }
         if (onSlateOnly && !isAvailabilityLoading) {
           return availablePlayerIdSet.has(player.id);
@@ -752,8 +757,8 @@ export default function LineupBuilder({
     searchTerm,
     positionFilter,
     onSlateOnly,
-    nflDraftSlateOnly,
-    nflDraftAvailabilityReady,
+    professionalDraftSlateOnly,
+    draftAvailabilityReady,
     isAvailabilityLoading,
     availablePlayerIdSet,
     playerAverageMap,
@@ -1148,7 +1153,7 @@ export default function LineupBuilder({
     const isCurrent = refreshScopeRef.current.capture();
     const valid = () => refreshMountedRef.current && isCurrent() && loadId === latestSlateLoadRef.current;
     if (!routine) setIsSlateLoading(true);
-    if (draftSport === "nfl") setIsAvailabilityLoading(true);
+    if (professionalDraft) setIsAvailabilityLoading(true);
     try {
       const isGolfDraft = (sport ?? selectedSport) === "golf";
       const expected = { groupId: groupContext!.group.id, sport: draftSport, slateId };
@@ -1201,7 +1206,7 @@ export default function LineupBuilder({
       const text = error instanceof Error ? error.message : "Could not refresh Draft.";
       setRefreshFeedback({ scope: refreshScopeKey, text });
       return { status: "error", message: text };
-    } finally { if (valid()) { setIsSlateLoading(false); if (draftSport === "nfl") setIsAvailabilityLoading(false); } }
+    } finally { if (valid()) { setIsSlateLoading(false); if (professionalDraft) setIsAvailabilityLoading(false); } }
   }
 
   async function loadSlateLineups(nextSlateId: number, isScopeCurrent = isRenderScopeCurrent) {
@@ -2078,7 +2083,7 @@ export default function LineupBuilder({
     : "border-b border-slate-200 px-3 py-2 font-semibold";
 
   const modalSport = isFantasySport(selectedSlate?.sport) ? selectedSlate.sport : isFantasySport(draftSport) ? draftSport : "nba";
-  const modalCenterSeason = modalSport === "golf" ? undefined : professionalSeason(modalSport);
+  const modalCenterSeason = modalSport === "golf" ? undefined : modalSport === "nba" ? nbaResearchSeason : professionalSeason(modalSport);
 
   const ownerTeamForDraftingPlayer = draftingPlayer
     ? getOwnerTeamForPlayer(draftingPlayer.id)
@@ -2511,6 +2516,9 @@ export default function LineupBuilder({
               sport={modalSport}
               slateId={selectedSlateIdNumber}
               centerSeason={modalCenterSeason}
+              onCenterSeasonChange={modalSport === "nba" ? setNbaResearchSeason : undefined}
+              slateAvailabilityReady={draftAvailabilityReady}
+              slateAvailabilityError={!draftAvailabilityReady && refreshFeedback?.scope === refreshScopeKey ? refreshFeedback.text : undefined}
               players={players}
               filteredPlayers={filteredPlayers}
               searchTerm={searchTerm}
@@ -2532,7 +2540,7 @@ export default function LineupBuilder({
                   : handleAssignPlayerToTeam(player, activeOrderTarget!.teamId),
                 onResearch: player => { setLeagueResearchIntent("draft"); setLeagueResearchPlayer(player); },
               } : undefined}
-              isAssigningPlayer={isAssigningPlayer || isSaving || isSlateLoading}
+              isAssigningPlayer={isAssigningPlayer || isSaving || isSlateLoading || (professionalDraft && !draftAvailabilityReady)}
               pillBase={pillBase}
               activePill={activePill}
               inactivePill={inactivePill}
@@ -2657,6 +2665,8 @@ export default function LineupBuilder({
         sport={modalSport}
         slateId={selectedSlateIdNumber}
         centerSeason={modalCenterSeason}
+        onCenterSeasonChange={modalSport === "nba" ? setNbaResearchSeason : undefined}
+        slateAvailabilityError={!draftAvailabilityReady && refreshFeedback?.scope === refreshScopeKey ? refreshFeedback.text : undefined}
         targetDraftSlot={targetDraftSlot}
         setTargetDraftSlot={setTargetDraftSlot}
         players={players}
@@ -2665,7 +2675,7 @@ export default function LineupBuilder({
         availablePlayerIdsForSlate={availablePlayerIdsForSlate}
         availablePlayerIdSet={availablePlayerIdSet}
         isAvailabilityLoading={isAvailabilityLoading}
-        slateAvailabilityReady={nflDraftAvailabilityReady}
+        slateAvailabilityReady={draftAvailabilityReady}
         getOwnerTeamForPlayer={getOwnerTeamForPlayer}
         setDraftingPlayer={setDraftingPlayerWithSlotRestore}
         handleAssignPlayerToTeam={handleAssignPlayerToTeam}

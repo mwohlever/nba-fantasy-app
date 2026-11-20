@@ -20,10 +20,10 @@ export default function DraftPlayerCenter({ sport, comparison, ...props }: Playe
     props.setDraftingPlayer(player);
   };
   const entries = props.filteredPlayers.map(player => ({ identity: centerIdentity(player), status: props.getOwnerTeamForPlayer(player.id)?.name
-    ? `Drafted · ${props.getOwnerTeamForPlayer(player.id)!.name}` : props.availablePlayerIdSet.has(player.id) ? "Available on slate" : "Not on slate" }));
+    ? `Drafted · ${props.getOwnerTeamForPlayer(player.id)!.name}` : props.slateAvailabilityReady === false ? "Slate availability unknown" : props.availablePlayerIdSet.has(player.id) ? "Available on slate" : "Not on slate" }));
   return <ResearchBrowser seasonOnly comparison={comparison && { selectedIds: comparison.selectedIds, onToggle: identity => comparison.onToggle(identity.id) }} sport={sport} season={season} slateId={props.slateId} entries={entries} search={props.searchTerm} onSearch={props.setSearchTerm}
       position={props.positionFilter} onPosition={props.setPositionFilter} hidePositionFilter={props.hidePositionFilter}
       positions={[...new Set(["All", ...(sport === "nba" ? ["G", "F/C"] : ["QB", "RB", "WR", "TE", "K", "D/ST"]), ...(props.rosterSlots?.map(slot => slot.position) ?? [])])]}
       disabled={props.isAssigningPlayer} onInspect={select} onSelect={select}
-      extras={<div className="pc-availability" aria-label="Availability filter"><button aria-pressed={props.onSlateOnly} onClick={() => props.setOnSlateOnly(true)}>On slate</button><button aria-pressed={!props.onSlateOnly} onClick={() => props.setOnSlateOnly(false)}>All players</button>{props.isAvailabilityLoading && <span>Checking slate…</span>}</div>} />
+      extras={<div className="pc-availability" aria-label="Availability filter"><button aria-pressed={props.onSlateOnly} onClick={() => props.setOnSlateOnly(true)}>On slate</button><button aria-pressed={!props.onSlateOnly} onClick={() => props.setOnSlateOnly(false)}>All players</button>{props.slateAvailabilityReady === false ? <span role="status">{props.slateAvailabilityError ? "Slate unavailable. Retry loading this draft; All players is available for browsing." : "Loading selected slate…"}</span> : props.isAvailabilityLoading && <span>Checking slate…</span>}</div>} />
 }
