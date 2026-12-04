@@ -166,7 +166,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
   const routeSport =
     pathname.startsWith("/golf/")
       ? "golf"
-      : pathname === "/profile/bracket"
+      : (pathname === "/profile/bracket" || pathname === "/admin/bracket-challenge")
         ? "bracket-challenge"
         : pathname.startsWith(
           "/nba-skins",

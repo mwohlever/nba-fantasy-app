@@ -1,6 +1,7 @@
 import type { AppUser } from "@/lib/auth";
 import { getBracketChallengeDetail } from "@/lib/bracket/challenge.server";
 import { maybeFreezeContestEntry } from "@/lib/bracket/masterBracket.server";
+import { cfpRoundPoints } from "@/lib/bracket/contestDefaults";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 const VALID_STATUSES = new Set(["setup", "open", "locked", "in_progress", "final"]);
@@ -8,8 +9,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const labelRound = (key: string) => key.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 function defaultRoundPoints(roundKeys: string[]) {
-  const cfp = ["first_round", "quarterfinal", "semifinal", "championship"];
-  return Object.fromEntries(roundKeys.map((key) => [key, cfp.indexOf(key) >= 0 ? [10, 20, 40, 80][cfp.indexOf(key)] : 0]));
+  return Object.fromEntries(roundKeys.map((key) => [key, cfpRoundPoints[key] ?? 0]));
 }
 
 function currentRoundPoints(snapshot: Record<string, unknown>, roundKeys: string[]) {

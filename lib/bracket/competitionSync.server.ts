@@ -8,7 +8,7 @@ import { bracketProviderParticipantsMatch, decideBracketResultPromotion } from "
 import { bracketResultsFromOfficialGames, validateBracketResults } from "./scoring";
 import { recomputeFrozenBracketEntriesForCompetition } from "./scoring.server";
 
-type CompetitionRow = { id: number; season: number; sport_key: string; format_key: string };
+type CompetitionRow = { instance_key?: string; id: number; season: number; sport_key: string; format_key: string };
 type ContestRow = { id: string; status: string; lock_at: string | null };
 type GameRow = {
   id: number; game_key: string; round_key: string; round_order: number; game_order: number;
@@ -29,7 +29,7 @@ export async function syncBracketCompetitionResults(competitionId: number) {
   if (!Number.isSafeInteger(competitionId) || competitionId <= 0)
     throw new Error("A valid Bracket competition ID is required.");
   const competitionResponse = await supabaseAdmin.from("bracket_competitions")
-    .select("id, season, sport_key, format_key").eq("id", competitionId).maybeSingle();
+    .select("id, season, sport_key, format_key, instance_key").eq("id", competitionId).maybeSingle();
   if (competitionResponse.error) throw new Error(`Failed to load Bracket competition: ${competitionResponse.error.message}`);
   const competition = competitionResponse.data as CompetitionRow | null;
   if (!competition) return null;
@@ -76,6 +76,10 @@ export async function syncBracketCompetitionResults(competitionId: number) {
   })).map((contest) => contest.id);
   // Scheduled locks are independent of ESPN availability.
   let frozen = await freezeEntries(scheduledLockIds);
+
+  if (competition.instance_key?.startsWith("test-")) {
+    return { promoted: 0, liveUpdated: 0, skipped: 0, conflicts: 0, frozen, unsupported: false };
+  }
 
   const events = await fetchBracketPostseasonEvents({
     season: competition.season, sportKey: competition.sport_key, formatKey: competition.format_key,

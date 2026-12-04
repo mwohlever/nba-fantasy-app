@@ -49,6 +49,8 @@ export type BracketChallengeDetail = {
   };
   canAdministerGroup: boolean;
   canManageCompetitionField: boolean;
+  isTestCompetition: boolean;
+  isStagedOfficialCfp: boolean;
   contest: {
     id: string;
     status: string;
@@ -190,7 +192,8 @@ export async function getBracketChallengeDetail(
     competitionResult.data as CompetitionRow | null;
 
   if (!competition) return null;
-  if (competition.instance_key === "official" &&
+  const isTestCompetition = competition.instance_key?.startsWith("test-") ?? false;
+  if ((competition.instance_key === "official" || isTestCompetition) &&
       (competition.status === "setup" || contest.status === "setup") &&
       !access.context.canAdministerGroup) return null;
 
@@ -200,7 +203,9 @@ export async function getBracketChallengeDetail(
   // Validate the persisted graph before exposing it to the UI.
   // If the DB topology is malformed, fail loudly rather than
   // rendering a misleading bracket.
-  bracketTopologyFromRows(rows);
+  if (!(isTestCompetition || competition.instance_key === "official") || competition.status !== "setup" || (teamsResult.data ?? []).length === 12) {
+    bracketTopologyFromRows(rows);
+  }
 
   return {
     group: {
@@ -215,6 +220,8 @@ export async function getBracketChallengeDetail(
     },
     canAdministerGroup:
       access.context.canAdministerGroup,
+    isTestCompetition,
+    isStagedOfficialCfp: competition.instance_key === "official" && competition.format_key === "cfp" && competition.season === 2026 && competition.status === "setup",
     canManageCompetitionField:
       user.systemRole === "super_admin",
     contest: {

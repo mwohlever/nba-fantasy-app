@@ -101,13 +101,13 @@ function MobileAccountMenuContent({
 
   const isBracketChallenge =
     pathname.startsWith("/bracket-challenge") ||
-    pathname === "/profile/bracket" ||
+    (pathname === "/profile/bracket" || pathname === "/admin/bracket-challenge") ||
     selectedSport === "bracket-challenge";
 
   const activeAdminSport =
     isNbaSkins
       ? "nba-skins"
-      : selectedSport;
+      : isBracketChallenge ? "bracket-challenge" : selectedSport;
 
   const displayedAdminGroups =
     getAdminMenuGroups(

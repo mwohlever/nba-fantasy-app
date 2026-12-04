@@ -212,6 +212,7 @@ export async function loadBracketChallengeCompetitionBrowser(
   const competitions = ((competitionsResult.data ?? []) as CompetitionRow[]).filter((competition) => {
     const contest = contestByCompetitionId.get(competition.id);
     if (competition.metadata?.fieldStatus === "placeholder") return Boolean(contest);
+    if (competition.instance_key?.startsWith("test-")) return Boolean(contest && (contest.status !== "setup" || canAdministerGroup));
     if (competition.instance_key === "official" && (competition.status === "setup" || contest?.status === "setup")) {
       return Boolean(contest && canAdministerGroup);
     }

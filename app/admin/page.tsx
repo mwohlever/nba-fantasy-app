@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import AppNav from "@/components/AppNav";
+import BracketCommissionerPage from "@/app/admin/bracket-challenge/page";
 import NbaSkinsAdminPage from "@/app/admin/nba-skins/page";
 
 import {
@@ -363,6 +364,8 @@ export default function AdminPage() {
     getSportConfig(
       selectedSport,
     );
+
+  if (isHydrated && selectedSport === "bracket-challenge") return <BracketCommissionerPage />;
 
   const adminGroups =
     getAdminGroups(

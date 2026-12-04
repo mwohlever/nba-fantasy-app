@@ -20,7 +20,7 @@ const emptyField = (): FieldTeam[] =>
     logoUrl: null,
   }));
 
-export default function CfpFieldSetup({ competitionId }: { competitionId: number }) {
+export default function CfpFieldSetup({ competitionId, onSaved, onDirtyChange }: { competitionId: number; onSaved?: (seeded: number) => void; onDirtyChange?: (dirty: boolean) => void }) {
   const [field, setField] = useState<FieldTeam[]>(emptyField);
   const [savedField, setSavedField] = useState<FieldTeam[]>(emptyField);
   const [options, setOptions] = useState<TeamOption[]>([]);
@@ -72,6 +72,7 @@ export default function CfpFieldSetup({ competitionId }: { competitionId: number
   const complete = field.every((team) => team.providerTeamId && team.displayName)
     && selectedIds.size === 12;
   const dirty = JSON.stringify(field) !== JSON.stringify(savedField);
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
   function chooseTeam(seed: number, providerTeamId: string) {
     const option = options.find((team) => team.providerTeamId === providerTeamId);
@@ -100,6 +101,7 @@ export default function CfpFieldSetup({ competitionId }: { competitionId: number
       const nextField = (result.field ?? []) as FieldTeam[];
       setField(nextField);
       setSavedField(nextField);
+      onSaved?.(nextField.length);
       setNotice(result.picksClearedCount > 0
         ? `CFP field saved. ${result.picksClearedCount} existing editable bracket pick${result.picksClearedCount === 1 ? " was" : "s were"} cleared because team identities changed.`
         : "CFP field saved.");
@@ -115,8 +117,8 @@ export default function CfpFieldSetup({ competitionId }: { competitionId: number
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.16em] text-amber-300">Super Admin only · global competition field</p>
-          <h2 className="mt-1 text-base font-black text-white">CFP test field</h2>
-          <p className="mt-1 max-w-2xl text-xs text-slate-400">This sets the shared 2026 CFP field for every Group contest using this competition. It is a testing/correction tool, not a Group setting.</p>
+          <h2 className="mt-1 text-base font-black text-white">CFP field</h2>
+          <p className="mt-1 max-w-2xl text-xs text-slate-400">These 12 seeds apply to every contest linked to this tournament. Save the complete field before opening submissions.</p>
         </div>
         {dirty ? <span className="rounded-full bg-amber-300/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-200">Unsaved changes</span> : null}
       </div>

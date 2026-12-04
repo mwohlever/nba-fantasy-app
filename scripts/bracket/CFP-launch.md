@@ -2,12 +2,11 @@
 
 ## Release sequence
 
-1. Review the release diff from `c265cd2` and confirm the exact checkpoint SHA. Verify that remote `main` still matches the production baseline and record the current Production alias, deployment ID, and commit for recovery.
-2. Obtain explicit approval before any remote action. Confirm that the saved Vercel Ignored Build Step cancels Preview for the exact branch proposed for the push. The established workflow requires a **CANCELED** Preview while a separate Preview database is unavailable. Verify the Preview record matches the checkpoint SHA and was canceled by the Ignored Build Step. Stop if branch coverage or cancellation cannot be confirmed. Keep the existing protection settings in place. [Prior protected release procedure](../../docs/nba-draft-browser-defaults-20261119.md)
-3. Run [the read-only migration preflight](preflight-cfp-release.sql). Confirm the legacy admission, freeze, field, and sync objects exist, the three named constraints are present, both approved leagues are enabled, and the only current contest matches the historical Test Group configuration. Stop on active bracket writes, unexpected contests, or schema drift. The operator must be an authorized migration role that owns the affected objects.
-4. With production approval, apply [the exact submission-integrity migration](../../supabase/migrations/20261204000100_cfp_submission_integrity.sql) as one transaction in Supabase SQL Editor. Existing Bracket Challenge migrations through `20260929000100_bracket_background_sync.sql` are prerequisites. Run [the read-only verification queries](verify-cfp-release.sql) immediately afterward. The atomic save and freeze RPCs must exist, `old_admission_enabled` must be false, and all six listed triggers must be enabled. Compare historical contest and entry counts with the preflight and confirm the official competition is still absent.
-5. Deploy the matching checked build immediately afterward. Verify the exact approved commit, Vercel Ready status, and production alias. Confirm unrelated home and NBA routes still load. Keep official submissions closed and complete the authenticated smoke test in a disposable contest.
-6. After Selection Day, stage the official field using the procedure below. Publication requires separate explicit approval after field and smoke-test verification.
+1. Use the locally verified CFP release commit `12443a2176970300d55dc441f03a11c2651096c6`. Verify that remote `main` still matches its parent, `c265cd2`, and record the current Production deployment for recovery.
+2. In Vercel, keep `main` as the Production Branch and select **Only build production** under **Settings → Build and Deployment → Ignored Build Step**. Local checks are the release gate. [Vercel project settings](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step)
+3. The operator runs [the read-only preflight](preflight-cfp-release.sql), applies [the exact migration](../../supabase/migrations/20261204000100_cfp_submission_integrity.sql) in Supabase SQL Editor as one transaction, and runs [post-migration verification](verify-cfp-release.sql). Verify both RPCs, disabled legacy admission, enabled triggers, preserved historical entries, and absence of the official contest.
+4. After the operator confirms migration success, fast-forward production `main` to the approved commit and push normally. Verify that Vercel Production is Ready and the production alias serves the exact SHA. Keep official submissions closed.
+5. Complete the authenticated smoke test in a disposable contest. Stage the official field after Selection Day. Publication requires separate explicit approval.
 
 ### Compatibility and recovery
 
@@ -30,12 +29,14 @@ The official bracket has its own competition ID and `instance_key = 'official'`.
 
 ## Selection Day inputs
 
-Fill [the provisioning SQL template](provision-official-cfp.sql) with the following data. Team and schedule inputs stay empty in source control.
+Once the commissioner creation migration and matching app are live, open **Bracket Challenge → Commissioner settings → Official 2026–27 CFP** as a super-admin. Create the tournament in setup, assign the 12 verified ESPN teams in seed order, and save the 11 kickoffs and host or bowl assignments. Create both Group challenges in setup, check the approved settings below, then explicitly open submissions for both Groups after the official announcement. The setup page also accepts late ESPN event bindings after publication.
+
+The [provisioning SQL template](provision-official-cfp.sql) is retained as a recovery tool. Routine creation and publication use the app.
 
 - `official_teams` contains all 12 teams in committee seed order. Use seed, ESPN football team ID, and official display name. Abbreviation and logo URL are optional.
 - `official_schedule` contains each game key below once. Use the official assigned kickoff with an explicit UTC offset, the host or bowl name, and the verified ESPN event ID when available. Compare the schedule output in Eastern time before publishing.
 - The SQL already contains both league IDs and the approved initial settings. Verify 10/20/40/80 points, 280 maximum, two brackets, managed entrants enabled, the frozen closest-score policy, and `2026-12-19T01:00:00Z` (December 18 at 8 p.m. ET). Partial brackets are eligible, unmade picks earn zero, and picks autosave privately until effective lock.
-- Run with `publish = false`, inspect the returned 12 seeds, 11 games, and both contest rows, and run the read-only verification SQL. Group admins can review staged contests. Once publication is explicitly approved, rerun the same payload with `publish = true`. The script refuses mismatches and preserves existing data on repeat. Keep the approved input for reference.
+- Verify all 12 saved seeds, all 11 game assignments and both Group contests before clicking **Open official submissions for both Groups**. The app keeps setup private from participants and opens both contests together.
 
 | Game key | Official path |
 |---|---|

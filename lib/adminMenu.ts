@@ -9,10 +9,10 @@ export type AdminMenuGroup = {
 };
 
 
-function getCommissionerLinks(): AdminMenuLink[] {
+function getCommissionerLinks(sport: string): AdminMenuLink[] {
   return [
     {
-      href: "/admin",
+      href: sport === "bracket-challenge" ? "/admin/bracket-challenge" : "/admin",
       label: "Commissioner Center",
     },
 
@@ -28,7 +28,7 @@ function getCommissionerLinks(): AdminMenuLink[] {
 
 
 export function getAdminMenuGroups(
-  _sport: string,
+  sport: string,
   isSuperAdmin = false,
 ): AdminMenuGroup[] {
   const groups: AdminMenuGroup[] = [];
@@ -54,7 +54,7 @@ export function getAdminMenuGroups(
     label: "Commissioner",
 
     links:
-      getCommissionerLinks(),
+      getCommissionerLinks(sport),
   });
 
 
