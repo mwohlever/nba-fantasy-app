@@ -53,6 +53,7 @@ export type BracketChallengeDetail = {
     id: string;
     status: string;
     lockAt: string | null;
+    configuredLockAt: string | null;
     maxBracketsPerEntrant: number;
     managedEntrantsAllowed: boolean;
     rulesVersion: number;
@@ -95,6 +96,8 @@ type CompetitionRow = {
   starts_at: string | null;
   ends_at: string | null;
   topology_version: number;
+  instance_key: string;
+  metadata: { fieldStatus?: string } | null;
 };
 
 type GameRow = PersistedBracketGameRow & {
@@ -142,7 +145,7 @@ export async function getBracketChallengeDetail(
       supabaseAdmin
         .from("bracket_competitions")
         .select(
-          "id, sport_key, format_key, season, name, status, starts_at, ends_at, topology_version",
+          "id, sport_key, format_key, season, name, status, starts_at, ends_at, topology_version, instance_key, metadata",
         )
         .eq("id", contest.competition_id)
         .maybeSingle(),
@@ -187,6 +190,9 @@ export async function getBracketChallengeDetail(
     competitionResult.data as CompetitionRow | null;
 
   if (!competition) return null;
+  if (competition.instance_key === "official" &&
+      (competition.status === "setup" || contest.status === "setup") &&
+      !access.context.canAdministerGroup) return null;
 
   const rows =
     (gamesResult.data ?? []) as GameRow[];
@@ -214,6 +220,7 @@ export async function getBracketChallengeDetail(
     contest: {
       id: contest.id,
       status: contest.status,
+      configuredLockAt: contest.lock_at,
       lockAt: effectiveBracketLockAt(contest.lock_at, rows.map((game) => ({ scheduledAt: game.scheduled_at, status: game.status }))),
       maxBracketsPerEntrant:
         contest.max_brackets_per_entrant,
@@ -228,7 +235,7 @@ export async function getBracketChallengeDetail(
       sportKey: competition.sport_key,
       formatKey: competition.format_key,
       season: competition.season,
-      name: competition.name,
+      name: competition.metadata?.fieldStatus === "placeholder" ? competition.name + " (Test bracket)" : competition.name,
       status: competition.status,
       startsAt: competition.starts_at,
       endsAt: competition.ends_at,

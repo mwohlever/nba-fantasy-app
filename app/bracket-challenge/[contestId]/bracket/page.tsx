@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   useEffect,
   useState,
+  useRef,
 } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
@@ -13,6 +14,7 @@ import BracketTopologyPreview from "@/components/bracket/BracketTopologyPreview"
 import EditNameButton from "@/components/ui/EditNameButton";
 import TextEntryDialog from "@/components/ui/TextEntryDialog";
 import { canEditBracketGame } from "@/lib/bracket/lifecycle";
+import { usesChampionshipTiebreaker } from "@/lib/bracket/ranking";
 import { bracketDisplayLabel } from "@/lib/bracket/names";
 
 type InsightResponse = {
@@ -94,14 +96,15 @@ function statusLabel(
 }
 
 export default function BracketChallengeDetailPage() {
-  const params = useParams<{
-    contestId: string;
-  }>();
+  const { contestId } = useParams<{ contestId: string }>();
+  const searchParams = useSearchParams();
+  const editorKey = JSON.stringify([contestId, searchParams.get("entryId"), searchParams.get("entrantId"), searchParams.get("bracket")]);
+  return <BracketEditor key={editorKey} contestId={contestId} />;
+}
+
+function BracketEditor({ contestId }: { contestId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-
-  const contestId =
-    params.contestId;
 
   const entrantIdFromUrl =
     searchParams.get("entrantId") ?? "";
@@ -139,18 +142,20 @@ export default function BracketChallengeDetailPage() {
   const [entrants, setEntrants] = useState<{ id: string; kind: "account" | "managed"; displayName: string }[]>([]);
   const [selectedEntrantId, setSelectedEntrantId] =
     useState(entrantIdFromUrl);
-  const [bracketNumber, setBracketNumber] =
-    useState(bracketNumberFromUrl);
-  const [savingGameKey, setSavingGameKey] =
-    useState<string | null>(null);
-  const [saveError, setSaveError] =
-    useState("");
+  const bracketNumber = bracketNumberFromUrl;
+  const [savingGameKey, setSavingGameKey] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState("");
+  const saveInFlight = useRef(false);
+  const [reload, setReload] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
   const [view, setView] =
     useState<"picks" | "bracket">(
       "picks",
     );
   const [tiebreakerValue, setTiebreakerValue] =
     useState("");
+  const [entryFrozen, setEntryFrozen] = useState(false);
+  const [savedSelection, setSavedSelection] = useState(false);
   const [savingTiebreaker, setSavingTiebreaker] =
     useState(false);
   const [printMode, setPrintMode] =
@@ -162,23 +167,17 @@ export default function BracketChallengeDetailPage() {
     return () => window.removeEventListener("afterprint", restorePrintMode);
   }, []);
 
+  const deadline = data?.contest?.lockAt;
   useEffect(() => {
-    if (
-      entrantIdFromUrl &&
-      entrantIdFromUrl !== selectedEntrantId
-    ) {
-      setSelectedEntrantId(entrantIdFromUrl);
+    if (!deadline || new Date(deadline).getTime() <= clock) return;
+    const remaining = new Date(deadline).getTime() - Date.now();
+    if (remaining <= 0) {
+      const timer = window.setTimeout(() => setClock(Date.now()), 0);
+      return () => window.clearTimeout(timer);
     }
-
-    if (bracketNumberFromUrl !== bracketNumber) {
-      setBracketNumber(bracketNumberFromUrl);
-    }
-  }, [
-    entrantIdFromUrl,
-    bracketNumberFromUrl,
-    selectedEntrantId,
-    bracketNumber,
-  ]);
+    const timer = window.setTimeout(() => setClock(Date.now()), Math.min(remaining, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [deadline, clock]);
 
   useEffect(() => {
     let cancelled = false;
@@ -203,7 +202,7 @@ export default function BracketChallengeDetailPage() {
           fetch(
             `/api/bracket-challenge/contests/${encodeURIComponent(
               contestId,
-            )}/master-bracket?${new URLSearchParams({ ...(entryIdFromUrl ? { entryId: entryIdFromUrl } : {}), ...(selectedEntrantId ? { entrantId: selectedEntrantId } : {}), bracketNumber: String(bracketNumber) })}`,
+            )}/master-bracket?${new URLSearchParams({ ...(entryIdFromUrl ? { entryId: entryIdFromUrl } : {}), ...(entrantIdFromUrl ? { entrantId: entrantIdFromUrl } : {}), bracketNumber: String(bracketNumber) })}`,
             {
               cache: "no-store",
             },
@@ -231,6 +230,7 @@ export default function BracketChallengeDetailPage() {
             };
             entrants?: { id: string; kind: "account" | "managed"; displayName: string }[];
             selectedEntrantId?: string;
+            contestEntry?: { lockedAt: string | null } | null;
             bracketNames?: Record<number, string | null>;
           };
 
@@ -250,6 +250,7 @@ export default function BracketChallengeDetailPage() {
 
         if (!cancelled) {
           setData(result);
+          setEntryFrozen(Boolean(masterResult.contestEntry?.lockedAt));
           setPicks(
             masterResult.masterBracket
               ?.picks ?? {},
@@ -268,7 +269,7 @@ export default function BracketChallengeDetailPage() {
           setBracketNames(masterResult.bracketNames ?? {});
           setCanRename(masterResult.masterBracket?.readOnly !== true);
           setEntrants(masterResult.entrants ?? []);
-          setSelectedEntrantId(masterResult.selectedEntrantId ?? selectedEntrantId);
+          setSelectedEntrantId(masterResult.selectedEntrantId ?? entrantIdFromUrl);
           setTiebreakerValue(
             masterResult.masterBracket
               ?.tiebreakerValue != null
@@ -302,10 +303,10 @@ export default function BracketChallengeDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [contestId, selectedEntrantId, bracketNumber, entryIdFromUrl]);
+  }, [contestId, entrantIdFromUrl, bracketNumber, entryIdFromUrl, reload]);
 
   useEffect(() => {
-    if (!masterBracketId || !contestId) { setInsights(null); return; }
+    if (!masterBracketId || !contestId) return;
     const params = new URLSearchParams(entryIdFromUrl
       ? { entryId: entryIdFromUrl }
       : { entrantId: selectedEntrantId, bracketNumber: String(bracketNumber) });
@@ -332,8 +333,7 @@ export default function BracketChallengeDetailPage() {
     entrantId: string,
     nextBracketNumber: number,
   ) {
-    setSelectedEntrantId(entrantId);
-    setBracketNumber(nextBracketNumber);
+    if (saveInFlight.current) return;
 
     const nextParams = new URLSearchParams(
       searchParams.toString(),
@@ -367,209 +367,53 @@ export default function BracketChallengeDetailPage() {
     );
   }
 
-  async function handlePick(
-    gameKey: string,
-    teamId: string,
-  ) {
-    if (!contestId) {
-      return;
-    }
-
-    // Update the selected matchup immediately so bracket picking
-    // feels instant while the save happens in the background.
-    setPicks((current) => ({
-      ...current,
-      [gameKey]: teamId,
-    }));
+  async function saveSelection(selection: { gameKey: string; teamId: string } | { tiebreakerValue: number }) {
+    if (saveInFlight.current || !editable) return;
+    saveInFlight.current = true;
+    const gameKey = "gameKey" in selection ? selection.gameKey : null;
     setSavingGameKey(gameKey);
+    setSavingTiebreaker(gameKey === null);
     setSaveError("");
 
     try {
-      const response =
-        await fetch(
-          `/api/bracket-challenge/contests/${encodeURIComponent(
-            contestId,
-          )}/master-bracket`,
-          {
-            method: "PATCH",
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-            body: JSON.stringify({
-              gameKey,
-              teamId,
-              entrantId: selectedEntrantId,
-              bracketNumber,
-            }),
-          },
-        );
-
-      const result =
-        (await response.json()) as {
-          success?: boolean;
-          error?: string;
-          masterBracketId?: string;
-          picks?: Record<
-            string,
-            string | null | undefined
-          >;
-        };
-
-      if (!response.ok) {
-        throw new Error(
-          result.error ??
-            "Unable to save pick.",
-        );
+      const response = await fetch("/api/bracket-challenge/contests/" + encodeURIComponent(contestId) + "/master-bracket", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...selection, entrantId: selectedEntrantId, bracketNumber }),
+      });
+      const result = await response.json() as {
+        error?: string;
+        picks?: Record<string, string>;
+        tiebreakerValue?: number | null;
+      };
+      if (!response.ok || !result.picks) throw new Error(result.error ?? "Unable to save this change.");
+      setPicks(result.picks);
+      setSavedSelection(true);
+      if ("tiebreakerValue" in selection) {
+        setTiebreakerValue(result.tiebreakerValue == null ? "" : String(result.tiebreakerValue));
       }
-
-      // The server remains authoritative for dependency invalidation.
-      // Merge its state so one overlapping save response does not
-      // blindly replace unrelated newer local selections.
-      if (result.picks) {
-        setPicks((current) => {
-          const next = { ...current };
-
-          for (const [
-            savedGameKey,
-            savedTeamId,
-          ] of Object.entries(
-            result.picks!,
-          )) {
-            next[savedGameKey] =
-              savedTeamId;
-          }
-
-          return next;
-        });
-      }
-
-      setMasterBracketId(
-        result.masterBracketId ??
-          masterBracketId,
-      );
-    } catch (pickError) {
-      setSaveError(
-        pickError instanceof Error
-          ? pickError.message
-          : "Unable to save pick.",
-      );
-
-      // A failed optimistic save needs authoritative state again.
-      try {
-        const reloadResponse =
-          await fetch(
-            `/api/bracket-challenge/contests/${encodeURIComponent(
-              contestId,
-            )}/master-bracket`,
-            {
-              cache: "no-store",
-            },
-          );
-
-        if (reloadResponse.ok) {
-          const reloadResult =
-            (await reloadResponse.json()) as {
-              masterBracket?: {
-                id: string;
-                picks: Record<
-                  string,
-                  string | null | undefined
-                >;
-              };
-            };
-
-          if (
-            reloadResult.masterBracket
-          ) {
-            setPicks(
-              reloadResult.masterBracket
-                .picks ?? {},
-            );
-            setMasterBracketId(
-              reloadResult.masterBracket.id,
-            );
-          }
-        }
-      } catch {
-        // Preserve the original save error.
-      }
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : "Unable to save this change.");
+      setLoading(true);
+      setReload((current) => current + 1);
     } finally {
-      setSavingGameKey((current) =>
-        current === gameKey
-          ? null
-          : current,
-      );
+      setSavingGameKey(null);
+      setSavingTiebreaker(false);
+      saveInFlight.current = false;
     }
   }
 
-  async function handleTiebreakerSave() {
-    const parsed =
-      Number(tiebreakerValue);
+  function handlePick(gameKey: string, teamId: string) {
+    void saveSelection({ gameKey, teamId });
+  }
 
-    if (
-      !Number.isInteger(parsed) ||
-      parsed < 0 ||
-      parsed > 999
-    ) {
-      setSaveError(
-        "Championship total must be a whole number from 0 to 999.",
-      );
+  function handleTiebreakerSave() {
+    const parsed = Number(tiebreakerValue);
+    if (!tiebreakerValue.trim() || !Number.isInteger(parsed) || parsed < 0 || parsed > 999) {
+      setSaveError("Championship total must be a whole number from 0 to 999.");
       return;
     }
-
-    try {
-      setSavingTiebreaker(true);
-      setSaveError("");
-
-      const response = await fetch(
-        `/api/bracket-challenge/contests/${encodeURIComponent(
-          contestId,
-        )}/master-bracket`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-          body: JSON.stringify({
-            tiebreakerValue: parsed,
-            entrantId: selectedEntrantId,
-            bracketNumber,
-          }),
-        },
-      );
-
-      const result =
-        (await response.json()) as {
-          success?: boolean;
-          error?: string;
-          tiebreakerValue?: number;
-        };
-
-      if (!response.ok) {
-        throw new Error(
-          result.error ??
-            "Unable to save championship total.",
-        );
-      }
-
-      setTiebreakerValue(
-        String(
-          result.tiebreakerValue ??
-            parsed,
-        ),
-      );
-    } catch (saveTiebreakerError) {
-      setSaveError(
-        saveTiebreakerError instanceof
-          Error
-          ? saveTiebreakerError.message
-          : "Unable to save championship total.",
-      );
-    } finally {
-      setSavingTiebreaker(false);
-    }
+    void saveSelection({ tiebreakerValue: parsed });
   }
 
   function handlePrint(nextMode: "filled" | "blank") {
@@ -595,13 +439,15 @@ export default function BracketChallengeDetailPage() {
   const contest = data?.contest;
   const games = data?.games ?? [];
   const teams = data?.teams ?? [];
-  const contestLocked = Boolean(
+  const contestLocked = entryFrozen || Boolean(
     contest &&
       (["locked", "in_progress", "final"].includes(contest.status) ||
-        (contest.lockAt && new Date(contest.lockAt).getTime() <= Date.now())),
+        (contest.lockAt && new Date(contest.lockAt).getTime() <= clock)),
   );
   const viewingFrozenEntry = Boolean(entryIdFromUrl);
-  const editableGameKeys = new Set(viewingFrozenEntry ? [] : games.filter((game) => contest && canEditBracketGame({ contest: { contestStatus: contest.status, contestLockAt: contest.lockAt }, gameLockAt: game.lockAt, gameStatus: game.status })).map((game) => game.gameKey));
+  const savingSelection = Boolean(savingGameKey || savingTiebreaker);
+  const editable = !loading && !viewingFrozenEntry && Boolean(masterBracketId) && contest?.status === "open" && !contestLocked;
+  const editableGameKeys = new Set(viewingFrozenEntry ? [] : games.filter((game) => contest && canEditBracketGame({ contest: { contestStatus: contest.status, contestLockAt: contest.lockAt }, gameLockAt: game.lockAt, gameStatus: game.status, now: new Date(clock) })).map((game) => game.gameKey));
   const completedPicks =
     games.filter((game) =>
       Boolean(picks[game.gameKey]),
@@ -667,22 +513,22 @@ export default function BracketChallengeDetailPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-black uppercase tracking-[0.18em] text-blue-300">
-                      {viewedEntrantName}'s bracket
+                      {viewedEntrantName}&apos;s bracket
                     </div>
                     <h2 className="mt-1 text-xl font-black text-white">
-                      {completedPicks} of {games.length} picks
+                      {completedPicks} of {games.length} picks {games.length > 0 && completedPicks === games.length ? "· Complete" : ""}
                     </h2>
                     <div className="mt-3 flex max-w-full flex-wrap items-center gap-2">
-                      {!viewingFrozenEntry && <select value={selectedEntrantId} onChange={(event) => { selectBracket(event.target.value, 1); }} className="max-w-full min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-100">
+                      {!viewingFrozenEntry && <select aria-label="Entrant" disabled={savingSelection} value={selectedEntrantId} onChange={(event) => { selectBracket(event.target.value, 1); }} className="max-w-full min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-100">
                         {entrants.map((entrant) => <option key={entrant.id} value={entrant.id}>{entrant.displayName}{entrant.kind === "managed" ? " (managed)" : ""}</option>)}
                       </select>}
                       <span className="inline-flex max-w-full min-w-0 items-center gap-1">
-                        {!viewingFrozenEntry && contest.maxBracketsPerEntrant > 1 ? <select value={bracketNumber} onChange={(event) => selectBracket(selectedEntrantId, Number(event.target.value))} className="max-w-[13rem] min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-100">
+                        {!viewingFrozenEntry && contest.maxBracketsPerEntrant > 1 ? <select aria-label="Bracket number" disabled={savingSelection} value={bracketNumber} onChange={(event) => selectBracket(selectedEntrantId, Number(event.target.value))} className="max-w-[13rem] min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-100">
                           {Array.from({ length: contest.maxBracketsPerEntrant }, (_, index) => index + 1).map((number) => <option key={number} value={number}>{bracketDisplayLabel(number, bracketNames[number])}</option>)}
                         </select> : <span className="min-w-0 truncate text-xs font-bold text-slate-200">{bracketDisplayLabel(loadedBracketNumber, bracketName)}</span>}
                         {masterBracketId && canRename ? <EditNameButton label={bracketDisplayLabel(loadedBracketNumber, bracketName)} onClick={() => setNameDialog("rename")} /> : null}
                       </span>
-                      {contest.managedEntrantsAllowed && !contestLocked && !viewingFrozenEntry ? <button type="button" onClick={() => setNameDialog("entrant")} className="rounded-lg border border-blue-400/50 px-2 py-1.5 text-xs font-black text-blue-200">Add entrant</button> : null}
+                      {contest.managedEntrantsAllowed && editable && !savingSelection ? <button type="button" onClick={() => setNameDialog("entrant")} className="rounded-lg border border-blue-400/50 px-2 py-1.5 text-xs font-black text-blue-200">Add entrant</button> : null}
                     </div>
                   </div>
 
@@ -738,17 +584,20 @@ export default function BracketChallengeDetailPage() {
                     ? "Viewing the entrant’s frozen contest bracket."
                     : contestLocked
                     ? "This bracket is locked. Your submitted picks can no longer be changed."
-                    : "Picks save automatically. You can change them while the bracket is editable."}
+                    : contest.status !== "open"
+                    ? "This contest is preparing to open."
+                    : "Picks save automatically. You can change them until the contest locks."}
                 </p>
+                {deadline && !contestLocked && <p className="mt-1 text-xs text-slate-400">Locks {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(deadline))} (local time)</p>}
               </div>
 
               <div className="p-4 sm:p-5">
                 <div className="bracket-screen-only mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-400">
+                  <span role="status" className="text-xs font-bold text-slate-400">
                     {masterBracketId
                       ? (contestLocked || viewingFrozenEntry)
                         ? `${bracketDisplayLabel(loadedBracketNumber, bracketName)} · Locked`
-                        : `${bracketDisplayLabel(loadedBracketNumber, bracketName)} · Auto-save on`
+                        : `${bracketDisplayLabel(loadedBracketNumber, bracketName)} · ${savingSelection ? "Saving…" : saveError ? "Save failed" : savedSelection ? "Changes saved" : completedPicks ? "Picks saved" : "Autosave ready"}`
                       : `Preparing Bracket #${loadedBracketNumber}…`}
                   </span>
 
@@ -764,15 +613,16 @@ export default function BracketChallengeDetailPage() {
                     games={games}
                     teams={teams}
                     picks={picks}
-                    editable={!viewingFrozenEntry && Boolean(masterBracketId) && ["setup", "open"].includes(contest.status)}
+                    editable={editable && !savingSelection}
                     editableGameKeys={editableGameKeys}
                     savingGameKey={
                       savingGameKey
                     }
                     onPick={handlePick}
                     championshipTiebreaker={{
+                      decidesRank: usesChampionshipTiebreaker(contest.rulesSnapshot),
                       value: tiebreakerValue,
-                      disabled: !masterBracketId || savingTiebreaker || viewingFrozenEntry || contestLocked,
+                      disabled: !editable || savingSelection,
                       saving: savingTiebreaker,
                       onChange: setTiebreakerValue,
                       onSave: () => void handleTiebreakerSave(),
@@ -800,7 +650,7 @@ export default function BracketChallengeDetailPage() {
                       games={games}
                       teams={teams}
                       picks={printingBlankBracket ? {} : picks}
-                      editable={!printingBlankBracket && !viewingFrozenEntry && Boolean(masterBracketId) && ["setup", "open"].includes(contest.status)}
+                      editable={!printingBlankBracket && editable && !savingSelection}
                       editableGameKeys={editableGameKeys}
                       savingGameKey={savingGameKey}
                       onPick={handlePick}

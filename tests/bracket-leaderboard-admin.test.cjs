@@ -25,8 +25,9 @@ test("public standings score frozen picks and frozen rules through the authorita
   const source = read("lib/bracket/leaderboard.server.ts");
   assert.match(source, /const picks = entry\.picks_snapshot \?\? \{\}/);
   assert.match(source, /scoreBracket\(topology, picks, results, bracketScoringRulesFromSnapshot\(entry\.rules_snapshot, topology\)\)/);
-  assert.match(source, /b\.pointsEarned - a\.pointsEarned/);
-  assert.match(source, /if \(entry\.pointsEarned !== priorPoints\) rank = index \+ 1/);
+  assert.match(source, /rankBracketEntries/);
+  assert.match(source, /frozenPrediction: entry\.tiebreaker_value/);
+  assert.doesNotMatch(source, /bracket_master_brackets\([^)]*tiebreaker/);
 });
 
 test("personal pre-lock completion is a real aggregate, not a bracket inventory", () => {

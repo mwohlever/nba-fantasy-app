@@ -54,6 +54,29 @@ export async function syncBracketCompetitionResults(competitionId: number) {
   })));
   validateBracketResults(topology, results);
 
+  async function freezeEntries(contestIds: string[], providerStarted = false) {
+    if (!contestIds.length) return 0;
+    const entries = await supabaseAdmin.from("bracket_entries").select("id")
+      .eq("competition_id", competitionId).in("contest_id", contestIds).is("locked_at", null);
+    if (entries.error) throw new Error(`Failed to load Bracket freeze cohort: ${entries.error.message}`);
+    for (const entry of entries.data ?? []) {
+      const freeze = await supabaseAdmin.rpc("freeze_bracket_entry", {
+        p_entry_id: entry.id, ...(providerStarted ? { p_provider_started: true } : {}),
+      });
+      if (freeze.error) throw new Error(`Failed to freeze Bracket entry ${entry.id}: ${freeze.error.message}`);
+    }
+    return entries.data?.length ?? 0;
+  }
+
+  const scheduledLockIds = contests.filter((contest) => shouldFreezeBracketEntry({
+    contestStatus: contest.status,
+    contestLockAt: effectiveBracketLockAt(contest.lock_at, games.map((game) => ({
+      scheduledAt: game.scheduled_at, status: game.status,
+    }))),
+  })).map((contest) => contest.id);
+  // Scheduled locks are independent of ESPN availability.
+  let frozen = await freezeEntries(scheduledLockIds);
+
   const events = await fetchBracketPostseasonEvents({
     season: competition.season, sportKey: competition.sport_key, formatKey: competition.format_key,
   });
@@ -74,22 +97,11 @@ export async function syncBracketCompetitionResults(competitionId: number) {
     return Boolean(event && (event.status === "in" || event.status === "post") &&
       bracketProviderParticipantsMatch(topology, game.game_key, results, event));
   });
-  const contestIds = contests.filter((contest) => providerStarted || shouldFreezeBracketEntry({
-    contestStatus: contest.status,
-    contestLockAt: effectiveBracketLockAt(contest.lock_at, games.map((game) => ({
-      scheduledAt: game.scheduled_at, status: game.status,
-    }))),
-  })).map((contest) => contest.id);
-  let frozen = 0;
-  if (contestIds.length) {
-    const entries = await supabaseAdmin.from("bracket_entries").select("id")
-      .eq("competition_id", competitionId).in("contest_id", contestIds).is("locked_at", null);
-    if (entries.error) throw new Error(`Failed to load Bracket freeze cohort: ${entries.error.message}`);
-    for (const entry of entries.data ?? []) {
-      const freeze = await supabaseAdmin.rpc("freeze_bracket_entry", { p_entry_id: entry.id });
-      if (freeze.error) throw new Error(`Failed to freeze Bracket entry ${entry.id}: ${freeze.error.message}`);
-      frozen++;
-    }
+  if (providerStarted) {
+    frozen += await freezeEntries(
+      contests.filter((contest) => !scheduledLockIds.includes(contest.id)).map((contest) => contest.id),
+      true,
+    );
   }
 
   let promoted = 0;

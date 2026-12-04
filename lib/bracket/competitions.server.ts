@@ -50,6 +50,8 @@ type CompetitionRow = {
   status: string;
   starts_at: string | null;
   ends_at: string | null;
+  instance_key?: string;
+  metadata?: { fieldStatus?: string };
 };
 
 export async function loadBracketChallengeCompetitions(
@@ -184,11 +186,12 @@ export async function loadBracketChallengeCompetitions(
 export async function loadBracketChallengeCompetitionBrowser(
   leagueId: string,
   userId: string,
+  canAdministerGroup = false,
 ): Promise<BracketCompetitionBrowserItem[]> {
   const [competitionsResult, contestsResult] = await Promise.all([
     supabaseAdmin
       .from("bracket_competitions")
-      .select("id, sport_key, format_key, season, name, status, starts_at, ends_at")
+      .select("id, sport_key, format_key, season, name, status, starts_at, ends_at, metadata, instance_key")
       .order("season", { ascending: false })
       .order("starts_at", { ascending: false, nullsFirst: false }),
     supabaseAdmin
@@ -204,10 +207,17 @@ export async function loadBracketChallengeCompetitionBrowser(
     throw new Error(`Failed to load Bracket Challenge contests: ${contestsResult.error.message}`);
   }
 
-  const competitions = (competitionsResult.data ?? []) as CompetitionRow[];
   const contests = (contestsResult.data ?? []) as ContestRow[];
-  const competitionIds = competitions.map((competition) => competition.id);
   const contestByCompetitionId = new Map(contests.map((contest) => [contest.competition_id, contest]));
+  const competitions = ((competitionsResult.data ?? []) as CompetitionRow[]).filter((competition) => {
+    const contest = contestByCompetitionId.get(competition.id);
+    if (competition.metadata?.fieldStatus === "placeholder") return Boolean(contest);
+    if (competition.instance_key === "official" && (competition.status === "setup" || contest?.status === "setup")) {
+      return Boolean(contest && canAdministerGroup);
+    }
+    return true;
+  });
+  const competitionIds = competitions.map((competition) => competition.id);
 
   const [gamesResult, entrantsResult] = await Promise.all([
     competitionIds.length
@@ -253,7 +263,8 @@ export async function loadBracketChallengeCompetitionBrowser(
     return {
       competition: {
         id: competition.id, sportKey: competition.sport_key, formatKey: competition.format_key,
-        season: Number(competition.season), name: competition.name, status: competition.status,
+        season: Number(competition.season),
+        name: competition.metadata?.fieldStatus === "placeholder" ? competition.name + " (Test bracket)" : competition.name, status: competition.status,
         startsAt: competition.starts_at, endsAt: competition.ends_at, gameCount,
       },
       contest: contest ? {

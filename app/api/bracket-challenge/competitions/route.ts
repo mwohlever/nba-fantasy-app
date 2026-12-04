@@ -38,6 +38,7 @@ export async function GET() {
       await loadBracketChallengeCompetitionBrowser(
         access.league.id,
         user.id,
+        access.context.canAdministerGroup,
       );
 
     return NextResponse.json(

@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 type Game = {
   id: number;
   gameKey: string;
@@ -37,6 +39,7 @@ type Props = {
     teamId: string,
   ) => void;
   championshipTiebreaker: {
+    decidesRank?: boolean;
     value: string;
     disabled: boolean;
     saving: boolean;
@@ -93,11 +96,7 @@ export default function BracketMakePicks({
   const initialRound =
     firstIncompleteRound?.roundOrder ?? 1;
 
-  const React =
-    require("react") as typeof import("react");
-
-  const [activeRound, setActiveRound] =
-    React.useState(initialRound);
+  const [activeRound, setActiveRound] = useState(initialRound);
 
   const gameById = new Map(
     games.map((game) => [game.id, game]),
@@ -380,8 +379,8 @@ export default function BracketMakePicks({
               {game.roundKey === "championship" ? (
                 <div className="border-t border-slate-700/80 bg-slate-950/40 px-3 py-3">
                   <label className="block">
-                    <span className="text-xs font-black uppercase tracking-[0.14em] text-blue-300">Championship Total Points</span>
-                    <span className="mt-1 block text-xs text-slate-400">Combined points scored by both teams.</span>
+                    <span className="text-xs font-black uppercase tracking-[0.14em] text-blue-300">{championshipTiebreaker.decidesRank ? "Championship tiebreaker" : "Championship total points"} (optional)</span>
+                    <span className="mt-1 block text-xs text-slate-400">Predict the combined final points scored by both teams.{championshipTiebreaker.decidesRank && " If brackets finish with equal points, the closest prediction wins."}</span>
                     <div className="mt-2 flex items-center gap-2">
                       <input type="number" min="0" max="999" inputMode="numeric" value={championshipTiebreaker.value} disabled={championshipTiebreaker.disabled} onChange={(event) => championshipTiebreaker.onChange(event.target.value)} className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-center text-base font-black text-white outline-none transition focus:border-blue-400" placeholder="0" aria-label="Championship Total Points" />
                       <button type="button" disabled={championshipTiebreaker.disabled || championshipTiebreaker.saving} onClick={championshipTiebreaker.onSave} className="rounded-lg bg-blue-500 px-3 py-2 text-xs font-black text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50">

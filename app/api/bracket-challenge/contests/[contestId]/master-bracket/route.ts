@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getBracketChallengeDetail } from "@/lib/bracket/challenge.server";
 import {
-  admitMasterBracketToContest,
   createManagedEntrant,
   getContestEntryForMaster,
   getFrozenEntrySnapshot,
@@ -11,8 +10,7 @@ import {
   listAccountEntrants,
   maybeFreezeContestEntry,
   renameMasterBracket,
-  saveMasterBracketPick,
-  saveMasterBracketTiebreaker,
+  saveBracketContestSelection,
 } from "@/lib/bracket/masterBracket.server";
 import { shouldFreezeBracketEntry } from "@/lib/bracket/lifecycle";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -94,7 +92,14 @@ export async function GET(
         .select("id, entrant_id, master_bracket_id, status, locked_at, picks_snapshot, tiebreaker_value, bracket_master_brackets(bracket_number, name), bracket_entrants(account_user_id, managing_user_id, display_name)")
         .eq("id", entryId).eq("contest_id", contestId).eq("competition_id", resolved.challenge.competition.id).maybeSingle();
       if (entryResult.error) throw new Error(`Failed to load frozen bracket: ${entryResult.error.message}`);
-      const entry = entryResult.data as any;
+      type FrozenEntrant = { account_user_id: string | null; managing_user_id: string | null; display_name: string };
+      type FrozenMaster = { bracket_number: number; name: string | null };
+      const entry = entryResult.data as unknown as {
+        id: number; entrant_id: string; master_bracket_id: string; status: string;
+        locked_at: string | null; picks_snapshot: Record<string, string> | null; tiebreaker_value: number | null;
+        bracket_master_brackets: FrozenMaster | FrozenMaster[] | null;
+        bracket_entrants: FrozenEntrant | FrozenEntrant[] | null;
+      } | null;
       if (!entry?.locked_at) return NextResponse.json({ success: false, error: "Frozen bracket not found." }, { status: 404 });
       const entrant = Array.isArray(entry.bracket_entrants) ? entry.bracket_entrants[0] : entry.bracket_entrants;
       const owner = entrant?.account_user_id === resolved.user.id || entrant?.managing_user_id === resolved.user.id;
@@ -124,7 +129,7 @@ export async function GET(
       .eq("entrant_id", selectedEntrantId);
     if (namesResult.error) throw new Error(`Failed to load bracket names: ${namesResult.error.message}`);
     const entry = await getContestEntryForMaster(contestId, masterBracket.id);
-    if (entry) await maybeFreezeContestEntry({ entryId: entry.id, contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt });
+    if (entry && !entry.locked_at) await maybeFreezeContestEntry({ entryId: entry.id, contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt });
     const frozen = entry ? await getFrozenEntrySnapshot(entry.id) : null;
 
     return NextResponse.json(
@@ -204,56 +209,24 @@ export async function PATCH(
       return NextResponse.json({ success: true, ...renamed }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const hasTiebreaker =
-      body?.tiebreakerValue !== undefined;
-
-    const result = hasTiebreaker
-      ? await saveMasterBracketTiebreaker(
-          resolved.user,
-          {
-            competitionId:
-              resolved.challenge
-                .competition.id,
-            bracketNumber, entrantId,
-            contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt,
-            tiebreakerValue:
-              Number(
-                body.tiebreakerValue,
-              ),
+    const hasTiebreaker = body?.tiebreakerValue !== undefined;
+    if (hasTiebreaker && (!Number.isInteger(body.tiebreakerValue) || body.tiebreakerValue < 0 || body.tiebreakerValue > 999)) {
+      throw new Error("Championship total must be a whole number from 0 to 999.");
+    }
+    const result = await saveBracketContestSelection(resolved.user, {
+      contestId, entrantId, bracketNumber,
+      selection: hasTiebreaker
+        ? { tiebreakerValue: body.tiebreakerValue }
+        : {
+            gameKey: typeof body?.gameKey === "string" ? body.gameKey.trim() : "",
+            teamId: typeof body?.teamId === "string" ? body.teamId.trim() : "",
           },
-        )
-      : await saveMasterBracketPick(
-          resolved.user,
-          {
-            competitionId:
-              resolved.challenge
-                .competition.id,
-            bracketNumber, entrantId,
-            contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt,
-            gameKey:
-              typeof body?.gameKey ===
-              "string"
-                ? body.gameKey.trim()
-                : "",
-            teamId:
-              typeof body?.teamId ===
-              "string"
-                ? body.teamId.trim()
-                : "",
-          },
-        );
-
-    const admitted = await admitMasterBracketToContest(resolved.user, {
-      contestId, competitionId: resolved.challenge.competition.id,
-      entrantId: entrantId ?? (await listAccountEntrants(resolved.user)).find((entrant) => entrant.kind === "account")!.id,
-      bracketNumber,
     });
 
     return NextResponse.json(
       {
         success: true,
         ...result,
-        entryId: admitted.entryId,
       },
       {
         headers: {
@@ -288,7 +261,7 @@ export async function POST(request: Request, context: { params: Promise<{ contes
     const body = await request.json();
     if (body?.action !== "createManagedEntrant") return NextResponse.json({ success: false, error: "Unsupported action." }, { status: 400 });
     if (!resolved.challenge.contest.managedEntrantsAllowed) return NextResponse.json({ success: false, error: "Managed entrants are not allowed in this contest." }, { status: 400 });
-    if (resolved.challenge.contest.status !== "open" && resolved.challenge.contest.status !== "setup") return NextResponse.json({ success: false, error: "This contest is not accepting entrants." }, { status: 400 });
+    if (resolved.challenge.contest.status !== "open" || shouldFreezeBracketEntry({ contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt })) return NextResponse.json({ success: false, error: "This contest is not accepting entrants." }, { status: 400 });
     const entrant = await createManagedEntrant(resolved.user, typeof body?.displayName === "string" ? body.displayName : "");
     return NextResponse.json({ success: true, entrant }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

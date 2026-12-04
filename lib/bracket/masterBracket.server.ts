@@ -1,9 +1,8 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import type { AppUser } from "@/lib/auth";
 import type { BracketPicks } from "@/lib/bracket/types";
-import { applyBracketPick } from "@/lib/bracket/dependencies";
 import { bracketTopologyFromRows } from "@/lib/bracket/persistence";
-import { canEditBracketGame, shouldFreezeBracketEntry } from "@/lib/bracket/lifecycle";
+import { shouldFreezeBracketEntry } from "@/lib/bracket/lifecycle";
 import { validateBracketPicks } from "@/lib/bracket/topology";
 import { normalizeBracketName } from "@/lib/bracket/names";
 
@@ -291,13 +290,6 @@ export async function getOrCreateMasterBracket(
   };
 }
 
-export async function admitMasterBracketToContest(user: AppUser, input: { contestId: string; competitionId: number; entrantId: string; bracketNumber: number }) {
-  const master = await getOrCreateMasterBracket(user, input.competitionId, input.bracketNumber, input.entrantId);
-  const admission = await supabaseAdmin.rpc("admit_bracket_master_to_contest", { p_contest_id: input.contestId, p_master_bracket_id: master.id });
-  if (admission.error) throw new Error(admission.error.message);
-  return { ...master, entryId: Number(admission.data) };
-}
-
 export async function maybeFreezeContestEntry(input: { entryId: number; contestStatus: string; contestLockAt: string | null }) {
   if (!shouldFreezeBracketEntry({ contestStatus: input.contestStatus, contestLockAt: input.contestLockAt })) return;
   const entryResult = await supabaseAdmin.from("bracket_entries").select("competition_id, master_bracket_id").eq("id", input.entryId).single();
@@ -336,236 +328,30 @@ export async function getContestEntryForMaster(contestId: string, masterBracketI
   return result.data as { id: number; status: string; locked_at: string | null; picks_snapshot: BracketPicks | null; tiebreaker_value: number | null } | null;
 }
 
-export async function saveMasterBracketTiebreaker(
-  user: AppUser,
-  input: {
-    competitionId: number;
+export async function saveBracketContestSelection(user: AppUser, input: {
+  contestId: string;
+  entrantId?: string;
+  bracketNumber: number;
+  selection: { gameKey: string; teamId: string } | { tiebreakerValue: number };
+}) {
+  const selection = input.selection;
+  const result = await supabaseAdmin.rpc("save_bracket_contest_selection", {
+    p_user_id: user.id,
+    p_display_name: user.displayName,
+    p_contest_id: input.contestId,
+    p_entrant_id: input.entrantId ?? null,
+    p_bracket_number: input.bracketNumber,
+    p_game_key: "gameKey" in selection ? selection.gameKey : null,
+    p_team_id: "teamId" in selection ? selection.teamId : null,
+    p_tiebreaker: "tiebreakerValue" in selection ? selection.tiebreakerValue : null,
+  });
+  if (result.error) throw new Error(result.error.message);
+  return result.data as {
+    masterBracketId: string;
     bracketNumber: number;
-    entrantId?: string;
-    contestStatus?: string;
-    contestLockAt?: string | null;
-    tiebreakerValue: number;
-  },
-) {
-  const master =
-    await getOrCreateMasterBracket(
-      user,
-      input.competitionId,
-      input.bracketNumber,
-      input.entrantId,
-    );
-
-  if (shouldFreezeBracketEntry({ contestStatus: input.contestStatus ?? "open", contestLockAt: input.contestLockAt ?? null })) {
-    throw new Error(
-      "This contest is locked and can no longer be edited.",
-    );
-  }
-
-  if (
-    !Number.isInteger(input.tiebreakerValue) ||
-    input.tiebreakerValue < 0 ||
-    input.tiebreakerValue > 999
-  ) {
-    throw new Error(
-      "Championship total must be a whole number from 0 to 999.",
-    );
-  }
-
-  const updateResult = await supabaseAdmin
-    .from("bracket_master_brackets")
-    .update({
-      tiebreaker_value:
-        input.tiebreakerValue,
-      updated_at:
-        new Date().toISOString(),
-    })
-    .eq("id", master.id)
-    .eq(
-      "competition_id",
-      input.competitionId,
-    );
-
-  if (updateResult.error) {
-    throw new Error(
-      `Failed to save championship total: ${updateResult.error.message}`,
-    );
-  }
-
-  return {
-    masterBracketId: master.id,
-    bracketNumber:
-      master.bracketNumber,
-    tiebreakerValue:
-      input.tiebreakerValue,
-  };
-}
-
-export async function saveMasterBracketPick(
-  user: AppUser,
-  input: {
-    competitionId: number;
-    bracketNumber: number;
-    entrantId?: string;
-    contestStatus?: string;
-    contestLockAt?: string | null;
-    gameKey: string;
-    teamId: string;
-  },
-) {
-  const master =
-    await getOrCreateMasterBracket(
-      user,
-      input.competitionId,
-      input.bracketNumber,
-      input.entrantId,
-    );
-
-
-  const gamesResult = await supabaseAdmin
-    .from("bracket_games")
-    .select(
-      "id, game_key, round_key, round_order, game_order, source_a_team_id, source_a_game_id, source_b_team_id, source_b_game_id, lock_at, status",
-    )
-    .eq("competition_id", input.competitionId)
-    .order("round_order", {
-      ascending: true,
-    })
-    .order("game_order", {
-      ascending: true,
-    });
-
-  if (gamesResult.error) {
-    throw new Error(
-      `Failed to load bracket topology: ${gamesResult.error.message}`,
-    );
-  }
-
-  const rows =
-    (gamesResult.data ?? []) as GameRow[];
-
-  const topology =
-    bracketTopologyFromRows(rows);
-
-  const gameByKey = new Map(
-    rows.map((game) => [
-      game.game_key,
-      game,
-    ]),
-  );
-
-  const targetGame =
-    gameByKey.get(input.gameKey);
-
-  if (!targetGame) {
-    throw new Error(
-      "Bracket game not found.",
-    );
-  }
-
-  if (!canEditBracketGame({
-    contest: { contestStatus: input.contestStatus ?? "open", contestLockAt: input.contestLockAt ?? null },
-    gameLockAt: targetGame.lock_at ?? null,
-    gameStatus: targetGame.status ?? "scheduled",
-  })) throw new Error("This game is locked and can no longer be edited.");
-
-  /*
-   * The pure engine remains authoritative for eligibility and
-   * downstream invalidation.
-   */
-  const change = applyBracketPick(
-    topology,
-    master.picks,
-    input.gameKey,
-    input.teamId,
-  );
-
-  const selectedTeam =
-    change.picks[input.gameKey];
-
-  if (!selectedTeam) {
-    throw new Error(
-      "Bracket pick could not be resolved.",
-    );
-  }
-
-  const upsertResult = await supabaseAdmin
-    .from("bracket_master_picks")
-    .upsert(
-      {
-        master_bracket_id:
-          master.id,
-        competition_id:
-          input.competitionId,
-        game_id:
-          targetGame.id,
-        picked_team_id:
-          selectedTeam,
-        updated_at:
-          new Date().toISOString(),
-      },
-      {
-        onConflict:
-          "master_bracket_id,game_id",
-      },
-    );
-
-  if (upsertResult.error) {
-    throw new Error(
-      `Failed to save bracket pick: ${upsertResult.error.message}`,
-    );
-  }
-
-  if (
-    change.clearedGameIds.length >
-    0
-  ) {
-    const clearedDbIds =
-      change.clearedGameIds
-        .map(
-          (gameKey) =>
-            gameByKey.get(gameKey)?.id,
-        )
-        .filter(
-          (
-            id,
-          ): id is number =>
-            typeof id === "number",
-        );
-
-    if (clearedDbIds.length > 0) {
-      const clearResult =
-        await supabaseAdmin
-          .from(
-            "bracket_master_picks",
-          )
-          .delete()
-          .eq(
-            "master_bracket_id",
-            master.id,
-          )
-          .eq(
-            "competition_id",
-            input.competitionId,
-          )
-          .in(
-            "game_id",
-            clearedDbIds,
-          );
-
-      if (clearResult.error) {
-        throw new Error(
-          `Failed to clear invalid bracket picks: ${clearResult.error.message}`,
-        );
-      }
-    }
-  }
-
-  return {
-    masterBracketId: master.id,
-    bracketNumber:
-      master.bracketNumber,
-    picks: change.picks,
-    clearedGameIds:
-      change.clearedGameIds,
+    entryId: number;
+    picks: BracketPicks;
+    clearedGameIds: string[];
+    tiebreakerValue: number | null;
   };
 }

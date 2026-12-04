@@ -1,13 +1,14 @@
 import { bracketResultsFromOfficialGames, bracketScoringRulesFromSnapshot, scoreBracket } from "./scoring";
 import { bracketTopologyFromRows } from "./persistence";
+import { officialChampionshipTotal, rankBracketEntries } from "./ranking";
 import type { BracketPicks } from "./types";
 
 export type BracketProfileEntry = {
   id: number; entrantId: string; contestId: string; competitionId: number; bracketNumber: number; bracketName?: string | null;
   season: number; competitionName: string; competitionStatus: string; contestStatus: string;
-  lockedAt: string | null; rulesSnapshot: Record<string, unknown> | null; picks: BracketPicks | null;
+  lockedAt: string | null; rulesSnapshot: Record<string, unknown> | null; picks: BracketPicks | null; frozenPrediction?: number | null;
 };
-export type BracketProfileGame = { competitionId: number; id: number; gameKey: string; roundKey: string; roundOrder: number; gameOrder: number; sourceATeamId: string | null; sourceAGameId: number | null; sourceBTeamId: string | null; sourceBGameId: number | null; status: string; winnerTeamId: string | null };
+export type BracketProfileGame = { competitionId: number; id: number; gameKey: string; roundKey: string; roundOrder: number; gameOrder: number; sourceATeamId: string | null; sourceAGameId: number | null; sourceBTeamId: string | null; sourceBGameId: number | null; status: string; winnerTeamId: string | null; metadata?: Record<string, unknown> | null };
 
 const round = (value: number) => Number(value.toFixed(1));
 
@@ -37,9 +38,13 @@ export function deriveBracketProfile(entries: BracketProfileEntry[], games: Brac
   });
   const rankByEntry = new Map<number, { rank: number; entrants: number }>();
   for (const contestId of [...new Set(rows.map((row) => row.entry.contestId))]) {
-    const contestRows = rows.filter((row) => row.entry.contestId === contestId && row.complete).sort((a, b) => b.score.pointsEarned - a.score.pointsEarned || a.entry.id - b.entry.id);
-    let rank = 0, prior: number | null = null;
-    contestRows.forEach((row, index) => { if (row.score.pointsEarned !== prior) rank = index + 1; prior = row.score.pointsEarned; rankByEntry.set(row.entry.id, { rank, entrants: contestRows.length }); });
+    const contestRows = rows.filter((row) => row.entry.contestId === contestId && row.complete);
+    if (!contestRows.length) continue;
+    const total = officialChampionshipTotal(gamesByCompetition.get(contestRows[0].entry.competitionId) ?? []);
+    const ranks = rankBracketEntries(contestRows, total,
+      ({ entry, score }) => ({ points: score.pointsEarned, rules: entry.rulesSnapshot, frozenPrediction: entry.frozenPrediction }),
+      (a, b) => a.entry.id - b.entry.id);
+    for (const { row, rank } of ranks) rankByEntry.set(row.entry.id, { rank, entrants: contestRows.length });
   }
   const mine = rows.filter((row) => row.entry.entrantId === entrantId && row.complete).map((row) => ({ ...row, placement: rankByEntry.get(row.entry.id) ?? null }));
   const resolved = mine.reduce((sum, row) => sum + row.score.correctPicks + row.score.incorrectPicks, 0);

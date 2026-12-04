@@ -15,7 +15,7 @@ const css = read("app/globals.css");
 test("editable Championship Total is part of the Championship game and retains the page save path", () => {
   assert.match(makePicks, /game\.roundKey === "championship"/);
   assert.match(makePicks, /Championship Total Points/);
-  assert.match(makePicks, /Combined points scored by both teams\./);
+  assert.match(makePicks, /combined final points scored by both teams\./);
   assert.match(makePicks, /championshipTiebreaker\.onSave/);
   assert.match(page, /value: tiebreakerValue/);
   assert.match(page, /onSave: \(\) => void handleTiebreakerSave\(\)/);

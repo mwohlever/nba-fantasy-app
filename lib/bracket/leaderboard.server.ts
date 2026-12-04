@@ -3,6 +3,7 @@ import { getBracketChallengeDetail } from "@/lib/bracket/challenge.server";
 import { shouldFreezeBracketEntry } from "@/lib/bracket/lifecycle";
 import { bracketTopologyFromRows } from "@/lib/bracket/persistence";
 import { bracketResultsFromOfficialGames, bracketScoringRulesFromSnapshot, scoreBracket } from "@/lib/bracket/scoring";
+import { officialChampionshipTotal, rankBracketEntries, usesChampionshipTiebreaker } from "@/lib/bracket/ranking";
 import type { BracketPicks } from "@/lib/bracket/types";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { loadBracketEntrantAvatars } from "@/lib/bracket/entrantAvatars";
@@ -11,13 +12,18 @@ import { bracketInsightVisibility } from "@/lib/bracket/insights";
 type Entrant = { id: string; display_name: string; entrant_kind: "account" | "managed"; account_user_id: string | null; managing_user_id: string | null };
 type Master = { bracket_number: number; name: string | null };
 type ParticipationEntry = { id: number; entrant_id: string; master_bracket_id: string; status: string; locked_at: string | null; bracket_entrants: Entrant | null; bracket_master_brackets: Master | null };
-type FrozenEntry = ParticipationEntry & { rules_snapshot: Record<string, unknown> | null; picks_snapshot: BracketPicks | null };
+type FrozenEntry = ParticipationEntry & { rules_snapshot: Record<string, unknown> | null; picks_snapshot: BracketPicks | null; tiebreaker_value: number | null };
 
 const roundLabel = (key: string) => key.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 function roundData(games: Array<{ roundKey: string; roundOrder: number }>) {
-  return games.map((game) => ({ key: game.roundKey, label: roundLabel(game.roundKey), order: game.roundOrder }))
-    .filter((round, index, all) => all.findIndex((other) => other.key === round.key) === index);
+  const rounds = new Map<string, { key: string; label: string; order: number; gameCount: number }>();
+  for (const game of games) {
+    const round = rounds.get(game.roundKey);
+    if (round) round.gameCount++;
+    else rounds.set(game.roundKey, { key: game.roundKey, label: roundLabel(game.roundKey), order: game.roundOrder, gameCount: 1 });
+  }
+  return [...rounds.values()];
 }
 
 /**
@@ -30,7 +36,7 @@ export async function getBracketContestLeaderboard(user: AppUser, contestId: str
   if (!detail) return null;
   const contestLocked = shouldFreezeBracketEntry({ contestStatus: detail.contest.status, contestLockAt: detail.contest.lockAt });
   const entryFields = contestLocked
-    ? "id, entrant_id, master_bracket_id, status, locked_at, rules_snapshot, picks_snapshot, bracket_entrants(id, display_name, entrant_kind, account_user_id, managing_user_id), bracket_master_brackets(bracket_number, name)"
+    ? "id, entrant_id, master_bracket_id, status, locked_at, rules_snapshot, picks_snapshot, tiebreaker_value, bracket_entrants(id, display_name, entrant_kind, account_user_id, managing_user_id), bracket_master_brackets(bracket_number, name)"
     : "id, entrant_id, master_bracket_id, status, locked_at, bracket_entrants(id, display_name, entrant_kind, account_user_id, managing_user_id), bracket_master_brackets(bracket_number, name)";
   const entriesResult = await supabaseAdmin.from("bracket_entries").select(entryFields)
     .eq("contest_id", contestId).eq("competition_id", detail.competition.id).order("created_at");
@@ -78,12 +84,21 @@ export async function getBracketContestLeaderboard(user: AppUser, contestId: str
   const results = bracketResultsFromOfficialGames(detail.games.map((game) => ({ gameId: game.gameKey, status: game.status, winnerTeamId: game.winnerTeamId })));
   const teamNameById = new Map(detail.teams.map((team) => [team.providerTeamId, team.displayName]));
   const championGame = [...topology.games].sort((a, b) => b.roundOrder - a.roundOrder || b.gameOrder - a.gameOrder)[0];
+  const championshipTotal = officialChampionshipTotal(detail.games);
   const standings = (entries as FrozenEntry[]).map((entry, index) => {
     const picks = entry.picks_snapshot ?? {};
     const score = scoreBracket(topology, picks, results, bracketScoringRulesFromSnapshot(entry.rules_snapshot, topology));
     return { ...participation[index], pointsEarned: score.pointsEarned, maxPossibleScore: score.maxPossibleScore, correctPicks: score.correctPicks, incorrectPicks: score.incorrectPicks, pendingPicks: score.pendingPicks, eliminatedPicks: score.eliminatedPicks, unmadePicks: score.unmadePicks, championPick: championGame && picks[championGame.id] ? teamNameById.get(picks[championGame.id]!) ?? picks[championGame.id] : null, canViewBracket: Boolean(entry.locked_at) };
-  }).sort((a, b) => b.pointsEarned - a.pointsEarned || a.entrantName.localeCompare(b.entrantName) || a.bracketNumber - b.bracketNumber);
-  let priorPoints: number | null = null;
-  let rank = 0;
-  return { detail, picksVisible: true, poolVisibility: insightVisibility.pool, rounds: roundData(detail.games), participation: [] as never[], personalSummary, standings: standings.map((entry, index) => { if (entry.pointsEarned !== priorPoints) rank = index + 1; priorPoints = entry.pointsEarned; return { ...entry, rank }; }) };
+  });
+  const ranked = rankBracketEntries(standings.map((row, index) => ({ row, entry: (entries as FrozenEntry[])[index] })), championshipTotal,
+    ({ row, entry }) => ({ points: row.pointsEarned, rules: entry.rules_snapshot, frozenPrediction: entry.tiebreaker_value }),
+    (a, b) => a.row.entrantName.localeCompare(b.row.entrantName) || a.row.bracketNumber - b.row.bracketNumber);
+  return {
+    detail, picksVisible: true, poolVisibility: insightVisibility.pool, rounds: roundData(detail.games), participation: [] as never[], personalSummary,
+    championshipTotal: usesChampionshipTiebreaker(detail.contest.rulesSnapshot) ? championshipTotal : null,
+    standings: ranked.map(({ row: { row, entry }, rank, tiebreakerDistance }) => ({
+      ...row, rank, tiebreakerDistance,
+      tiebreakerPrediction: usesChampionshipTiebreaker(entry.rules_snapshot) ? entry.tiebreaker_value : null,
+    })),
+  };
 }

@@ -10,6 +10,7 @@ import EditNameButton from "@/components/ui/EditNameButton";
 import TextEntryDialog from "@/components/ui/TextEntryDialog";
 import { bracketEntrantProfileHref } from "@/lib/bracket/navigation";
 import { bracketDisplayLabel } from "@/lib/bracket/names";
+import { usesChampionshipTiebreaker } from "@/lib/bracket/ranking";
 import CfpFieldSetup from "./CfpFieldSetup";
 
 type Data = {
@@ -17,15 +18,16 @@ type Data = {
     group: { name: string };
     canAdministerGroup: boolean;
     canManageCompetitionField: boolean;
-    contest: { status: string; rulesSnapshot: Record<string, unknown> };
+    contest: { status: string; lockAt: string | null; maxBracketsPerEntrant: number; rulesSnapshot: Record<string, unknown> };
     competition: { id: number; name: string; season: number; formatKey: string };
   };
   picksVisible: boolean;
   poolVisibility: "pre_lock" | "freezing" | "available";
-  rounds: { key: string; label: string }[];
+  rounds: { key: string; label: string; gameCount: number }[];
+  championshipTotal?: number | null;
   participation: { entryId: number; entrantId: string; entrantName: string; entrantKind: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null; completionState: "in_progress" | "complete" | "locked"; isMine: boolean }[];
   personalSummary: { totalBrackets: number; completeBrackets: number };
-  standings: { entryId: number; entrantId: string; rank: number; entrantName: string; entrantKind: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null; entryStatus: string; pointsEarned: number; maxPossibleScore: number; correctPicks: number; pendingPicks: number; eliminatedPicks: number; championPick: string | null; canViewBracket: boolean }[];
+  standings: { entryId: number; entrantId: string; rank: number; entrantName: string; entrantKind: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null; entryStatus: string; pointsEarned: number; maxPossibleScore: number; correctPicks: number; pendingPicks: number; eliminatedPicks: number; championPick: string | null; tiebreakerPrediction: number | null; tiebreakerDistance: number | null; canViewBracket: boolean }[];
 };
 
 function EntrantProfileLink({ entry, contestId }: {
@@ -45,7 +47,7 @@ function EntrantProfileLink({ entry, contestId }: {
 const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 function scoring(snapshot: Record<string, unknown>, key: string) {
   const raw = snapshot.scoring as Record<string, unknown> | undefined;
-  const points = raw?.roundPoints as Record<string, unknown> | undefined ?? raw;
+  const points = (raw?.roundPoints ?? raw?.round_points ?? raw) as Record<string, unknown> | undefined;
   return typeof points?.[key] === "number" ? points[key] : null;
 }
 function completionLabel(state: "in_progress" | "complete" | "locked") {
@@ -96,11 +98,18 @@ export default function BracketChallengeHomePage() {
     const points = scoring(detail.contest.rulesSnapshot, round.key);
     return points === null ? null : `${round.label} ${points}`;
   }).filter((value): value is string => Boolean(value));
+  const maxPoints = data.rounds.reduce((total, round) => total + round.gameCount * (scoring(detail.contest.rulesSnapshot, round.key) ?? 0), 0);
+  const tiebreakerEnabled = usesChampionshipTiebreaker(detail.contest.rulesSnapshot);
+  const localDeadline = detail.contest.lockAt && new Date(detail.contest.lockAt).getTime() > 0
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(detail.contest.lockAt))
+    : null;
   const personalCompletion = data.personalSummary.totalBrackets === 0
     ? "No admitted brackets yet"
     : data.personalSummary.totalBrackets === 1
       ? data.personalSummary.completeBrackets === 1 ? "Bracket complete" : "Bracket in progress"
       : `${data.personalSummary.completeBrackets} of ${data.personalSummary.totalBrackets} brackets complete`;
+  const visibleStatus = data.poolVisibility !== "pre_lock" && ["setup", "open"].includes(detail.contest.status)
+    ? "locked" : detail.contest.status;
   const participationScroll = data.participation.length > 12 ? "max-h-[34rem] overflow-y-auto pr-1" : "";
 
   return (
@@ -114,9 +123,14 @@ export default function BracketChallengeHomePage() {
             <h1 className="mt-1 text-2xl font-black tracking-tight text-white sm:text-3xl">{detail.competition.name}</h1>
             <p className="mt-1 text-sm text-slate-400">{detail.competition.season} season</p>
           </div>
-          <span className="rounded-full bg-blue-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-blue-200">{label(detail.contest.status)}</span>
+          <span className="rounded-full bg-blue-300/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-blue-200">{label(visibleStatus)}</span>
         </div>
 
+        <div className="space-y-1 text-sm text-slate-300">
+          {scoreSummary.length > 0 && <p>{scoreSummary.join(" · ")} points per correct pick · {maxPoints} maximum</p>}
+          <p>Up to {detail.contest.maxBracketsPerEntrant} {detail.contest.maxBracketsPerEntrant === 1 ? "bracket" : "brackets"} per entrant · Picks save automatically{localDeadline && <> · Deadline {localDeadline} (local time)</>}</p>
+          {tiebreakerEnabled && <p>Optional tiebreaker: closest prediction of the combined final championship score. Equal distances share a rank.</p>}
+        </div>
         <section className="mt-5">
           {!data.picksVisible ? (
             <>
@@ -133,15 +147,16 @@ export default function BracketChallengeHomePage() {
             </>
           ) : (
             <>
-              <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-black text-white">Leaderboard</h2><p className="mt-1 text-sm text-slate-400">Ranked by points earned. Equal scores remain tied until a valid final tiebreak can be resolved.</p></div><Link href={`/bracket-challenge/${contestId}/bracket`} className="text-sm font-bold text-blue-300 transition hover:text-blue-200">My bracket</Link></div>
+              <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-black text-white">Leaderboard</h2><p className="mt-1 text-sm text-slate-400">{data.championshipTotal != null
+                ? `Official championship total: ${data.championshipTotal}. Closest predictions break ties on bracket points.`
+                : tiebreakerEnabled ? "Equal points share a rank until an official championship total is available." : "Equal points share a rank."}</p></div><Link href={`/bracket-challenge/${contestId}/bracket`} className="text-sm font-bold text-blue-300 transition hover:text-blue-200">My bracket</Link></div>
               <div className="mt-4 divide-y divide-slate-800 border-y border-slate-800">
-                {data.standings.map((entry) => <div key={entry.entryId} className="py-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><span className="min-w-6 pt-2 text-lg font-black text-blue-300">{entry.rank}</span><div><EntrantProfileLink entry={entry} contestId={contestId} /><p className="text-xs text-slate-400">{entry.entrantKind === "managed" ? "Managed entrant · " : ""}{entry.entryStatus}</p></div></div><div className="text-right"><p className="text-xl font-black text-white">{entry.pointsEarned}</p><p className="text-xs text-slate-400">max {entry.maxPossibleScore}</p></div></div><div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 pl-9 text-xs text-slate-400"><span>{entry.correctPicks} correct</span><span>{entry.pendingPicks} alive</span><span>{entry.eliminatedPicks} eliminated</span>{entry.championPick && <span>Champion: {entry.championPick}</span>}{entry.canViewBracket && <Link className="ml-auto font-bold text-blue-300 hover:text-blue-200" href={`/bracket-challenge/${contestId}/bracket?entryId=${entry.entryId}`}>View bracket</Link>}</div></div>)}
+                {data.standings.map((entry) => <div key={entry.entryId} className="py-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><span className="min-w-6 pt-2 text-lg font-black text-blue-300">{entry.rank}</span><div><EntrantProfileLink entry={entry} contestId={contestId} /><p className="text-xs text-slate-400">{entry.entrantKind === "managed" ? "Managed entrant · " : ""}{entry.entryStatus}</p></div></div><div className="text-right"><p className="text-xl font-black text-white">{entry.pointsEarned}</p><p className="text-xs text-slate-400">max {entry.maxPossibleScore}</p></div></div><div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 pl-9 text-xs text-slate-400"><span>{entry.correctPicks} correct</span><span>{entry.pendingPicks} alive</span><span>{entry.eliminatedPicks} eliminated</span>{entry.championPick && <span>Champion: {entry.championPick}</span>}{data.championshipTotal != null && <span>{entry.tiebreakerPrediction == null ? "No tiebreaker prediction" : `Prediction ${entry.tiebreakerPrediction} · ${entry.tiebreakerDistance} away`}</span>}{entry.canViewBracket && <Link className="ml-auto font-bold text-blue-300 hover:text-blue-200" href={`/bracket-challenge/${contestId}/bracket?entryId=${entry.entryId}`}>View bracket</Link>}</div></div>)}
               </div>
             </>
           )}
         </section>
 
-        {scoreSummary.length > 0 && <details className="mt-6 text-xs text-slate-500"><summary className="cursor-pointer font-semibold text-slate-400">Scoring rules</summary><p className="mt-2">{scoreSummary.join(" · ")} points</p></details>}
 
         {detail.canManageCompetitionField && detail.competition.formatKey === "cfp" && <section className="mt-8 border-t border-amber-400/20 pt-5"><button type="button" onClick={() => setShowFieldTools((current) => !current)} className="text-xs font-bold text-amber-300 transition hover:text-amber-200">{showFieldTools ? "Hide" : "Show"} super-admin global CFP field tools</button>{showFieldTools && <CfpFieldSetup competitionId={detail.competition.id} />}</section>}
         {renameEntry ? <TextEntryDialog
