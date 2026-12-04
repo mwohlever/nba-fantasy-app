@@ -1,0 +1,280 @@
+[
+  {
+    "local": {
+      "id": 78,
+      "name": "Jaylen Brown",
+      "nba_player_id": 1627759,
+      "team_abbreviation": "BOS",
+      "position_group": "F/C",
+      "is_active": true
+    },
+    "native": {
+      "nbaPlayerId": 1627759,
+      "name": "Jaylen Brown",
+      "team": "PHI",
+      "rostered": true,
+      "position": "G-F",
+      "dateOfBirth": "1996-10-24",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612755",
+      "firstSeason": 2016,
+      "draftYear": 2016
+    },
+    "espn": {
+      "espnPlayerId": "3917376",
+      "name": "Jaylen Brown",
+      "team": "PHI",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/20/roster",
+      "dateOfBirth": "1996-10-24"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1627759&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/20/roster"
+    }
+  },
+  {
+    "local": {
+      "id": 41,
+      "name": "LaMelo Ball",
+      "nba_player_id": 1630163,
+      "team_abbreviation": "CHA",
+      "position_group": "G",
+      "is_active": true
+    },
+    "native": {
+      "nbaPlayerId": 1630163,
+      "name": "LaMelo Ball",
+      "team": "MIN",
+      "rostered": true,
+      "position": "G",
+      "dateOfBirth": "2001-08-22",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612750",
+      "firstSeason": 2020,
+      "draftYear": 2020
+    },
+    "espn": {
+      "espnPlayerId": "4432816",
+      "name": "LaMelo Ball",
+      "team": "MIN",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/16/roster",
+      "dateOfBirth": "2001-08-22"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1630163&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/16/roster"
+    }
+  },
+  {
+    "local": {
+      "id": 438,
+      "name": "Julius Randle",
+      "nba_player_id": 203944,
+      "team_abbreviation": "MIN",
+      "position_group": "F/C",
+      "is_active": true
+    },
+    "native": {
+      "nbaPlayerId": 203944,
+      "name": "Julius Randle",
+      "team": "BKN",
+      "rostered": true,
+      "position": "F-C",
+      "dateOfBirth": "1994-11-29",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612751",
+      "firstSeason": 2014,
+      "draftYear": 2014
+    },
+    "espn": {
+      "espnPlayerId": "3064514",
+      "name": "Julius Randle",
+      "team": "BKN",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/17/roster",
+      "dateOfBirth": "1994-11-29"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=203944&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/17/roster"
+    }
+  },
+  {
+    "local": {
+      "id": 224,
+      "name": "Tyler Herro",
+      "nba_player_id": 1629639,
+      "team_abbreviation": "MIA",
+      "position_group": "G",
+      "is_active": true
+    },
+    "native": {
+      "nbaPlayerId": 1629639,
+      "name": "Tyler Herro",
+      "team": "MIL",
+      "rostered": true,
+      "position": "G",
+      "dateOfBirth": "2000-01-20",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612749",
+      "firstSeason": 2019,
+      "draftYear": 2019
+    },
+    "espn": {
+      "espnPlayerId": "4395725",
+      "name": "Tyler Herro",
+      "team": "MIL",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/15/roster",
+      "dateOfBirth": "2000-01-20"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1629639&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/15/roster"
+    }
+  },
+  {
+    "local": null,
+    "native": {
+      "nbaPlayerId": 1643411,
+      "name": "Darius Acuff Jr.",
+      "team": "SAC",
+      "rostered": true,
+      "position": "G",
+      "dateOfBirth": "2006-11-16",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612758",
+      "firstSeason": 2026,
+      "draftYear": 2026
+    },
+    "espn": {
+      "espnPlayerId": "5142620",
+      "name": "Darius Acuff Jr.",
+      "team": "SAC",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/23/roster",
+      "dateOfBirth": "2006-11-16"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1643411&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/23/roster"
+    }
+  },
+  {
+    "local": null,
+    "native": {
+      "nbaPlayerId": 1643408,
+      "name": "Darryn Peterson",
+      "team": "UTA",
+      "rostered": true,
+      "position": "G",
+      "dateOfBirth": "2007-01-17",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612762",
+      "firstSeason": 2026,
+      "draftYear": 2026
+    },
+    "espn": {
+      "espnPlayerId": "5041955",
+      "name": "Darryn Peterson",
+      "team": "UTA",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/26/roster",
+      "dateOfBirth": "2007-01-17"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1643408&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/26/roster"
+    }
+  },
+  {
+    "local": null,
+    "native": {
+      "nbaPlayerId": 1642865,
+      "name": "Yaxel Lendeborg",
+      "team": "GSW",
+      "rostered": true,
+      "position": "F",
+      "dateOfBirth": "2002-09-30",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612744",
+      "firstSeason": 2026,
+      "draftYear": 2026
+    },
+    "espn": {
+      "espnPlayerId": "5175737",
+      "name": "Yaxel Lendeborg",
+      "team": "GSW",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/9/roster",
+      "dateOfBirth": "2002-09-30"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1642865&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/9/roster"
+    }
+  },
+  {
+    "local": null,
+    "native": {
+      "nbaPlayerId": 1643409,
+      "name": "Cameron Boozer",
+      "team": "MEM",
+      "rostered": true,
+      "position": "F",
+      "dateOfBirth": "2007-07-18",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612763",
+      "firstSeason": 2026,
+      "draftYear": 2026
+    },
+    "espn": {
+      "espnPlayerId": "5041935",
+      "name": "Cameron Boozer",
+      "team": "MEM",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/29/roster",
+      "dateOfBirth": "2007-07-18"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1643409&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/29/roster"
+    }
+  },
+  {
+    "local": null,
+    "native": {
+      "nbaPlayerId": 1643407,
+      "name": "AJ Dybantsa",
+      "team": "WAS",
+      "rostered": true,
+      "position": "F",
+      "dateOfBirth": "2007-01-29",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612764",
+      "firstSeason": 2026,
+      "draftYear": 2026
+    },
+    "espn": {
+      "espnPlayerId": "5142718",
+      "name": "AJ Dybantsa",
+      "team": "WAS",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/27/roster",
+      "dateOfBirth": "2007-01-29"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1643407&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/27/roster"
+    }
+  },
+  {
+    "local": null,
+    "native": {
+      "nbaPlayerId": 1643415,
+      "name": "Brayden Burries",
+      "team": "MIL",
+      "rostered": true,
+      "position": "G",
+      "dateOfBirth": "2005-09-18",
+      "rosterSource": "https://stats.nba.com/stats/commonteamroster?LeagueID=00&Season=2026-27&TeamID=1610612749",
+      "firstSeason": 2026,
+      "draftYear": 2026
+    },
+    "espn": {
+      "espnPlayerId": "5082206",
+      "name": "Brayden Burries",
+      "team": "MIL",
+      "source": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/15/roster",
+      "dateOfBirth": "2005-09-18"
+    },
+    "sources": {
+      "nativeBio": "https://stats.nba.com/stats/commonplayerinfo?PlayerID=1643415&LeagueID=00",
+      "espn": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/15/roster"
+    }
+  }
+]

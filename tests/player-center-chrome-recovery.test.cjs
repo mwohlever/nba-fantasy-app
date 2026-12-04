@@ -101,7 +101,8 @@ test('current professional defaults remain independent from history/slate years 
     assert.equal(find(t, Browser).props.season, professionalSeason(sport));
   }
   const source = require('node:fs').readFileSync('components/lineups/LineupBuilder.tsx', 'utf8');
-  assert.match(source, /modalCenterSeason = modalSport === "golf" \? undefined : professionalSeason\(modalSport\)/);
+  assert.match(source, /useDraftBrowserState<number>\(browserScope, professionalSeason\("nba"\)\)/);
+  assert.match(source, /modalCenterSeason = modalSport === "golf" \? undefined : modalSport === "nba" \? nbaResearchSeason : professionalSeason\(modalSport\)/);
 });
 
 test('certified pool exclusions never sort a displayed short-sample number after lower observed numbers', async () => {

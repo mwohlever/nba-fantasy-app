@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useDraftBrowserState } from "@/lib/lineups/useDraftBrowserState";
 import { useGroupContext } from "@/components/providers/GroupProvider";
 import PlayerHeadshot from "@/components/ui/PlayerHeadshot";
 import { existingDraftOrder, nflDraftMetrics, resolveNflDraftSort, type DraftSortSelection } from "@/lib/player-center/draftSort";
@@ -22,11 +23,15 @@ export type ResearchBrowserProps = { sport: CenterSport; season: number; slateId
 export default function ResearchBrowser({ sport, season, slateId, loader = realCenterLoader, fixture = false, seasonOnly = false, entries, search: controlledSearch, onSearch,
   position: controlledPosition, onPosition, positions, hidePositionFilter, onInspect, onSelect, selectedId, disabled = false, extras, comparison,
   window: controlledWindow, onWindowChange }: ResearchBrowserProps) {
+  const { groupContext } = useGroupContext(), scope = groupContext?.group.id ?? "none";
+  const sortContext = `${scope}:${sport}:${slateId}`;
   const [searchState, setSearch] = useState(""), [positionState, setPosition] = useState("All");
   const nflDraft = seasonOnly && sport === "nfl";
   const [nflSelection, setNflSelection] = useState<DraftSortSelection | null>(null);
   const defaultMetric = "fantasy_points";
-  const [windowState, setWindowState] = useState<CenterWindow>("last5"), [metricState, setMetric] = useState(defaultMetric), [ascendingState, setAscending] = useState(false);
+  const [windowState, setWindowState] = useState<CenterWindow>("last5");
+  const [metricState, setMetric] = useDraftBrowserState<string>(seasonOnly ? sortContext : "research", defaultMetric);
+  const [ascendingState, setAscending] = useDraftBrowserState<boolean>(seasonOnly ? sortContext : "research", false);
   const window = seasonOnly ? "season" : controlledWindow ?? windowState, setWindow = onWindowChange ?? setWindowState;
   const search = controlledSearch ?? searchState, position = controlledPosition ?? positionState;
   const baseOptions = useMemo<string[]>(() => {
@@ -36,14 +41,12 @@ export default function ResearchBrowser({ sport, season, slateId, loader = realC
     return draftSortStats([...new Set(keys.flatMap(key => [...comparisonStats[key as keyof typeof comparisonStats]]))]).filter(key => !seasonOnly || key !== "fantasy_points");
   }, [sport, position, seasonOnly]);
   const baseMetric = seasonOnly && metricState !== "name" && !baseOptions.includes(metricState) ? defaultMetric : metricState;
-  const { groupContext } = useGroupContext(), scope = groupContext?.group.id ?? "none";
   const providerPosition = ["G", "F/C", "QB", "RB", "WR", "TE", "K", "D/ST"].includes(position) ? position : undefined;
   const batchContext = `${scope}:${sport}:${season}:${slateId}`;
   const [batch, setBatch] = useState<{ context: string; ids: number[]; attempted: number[] }>({ context: "", ids: [], attempted: [] });
   const activeBatch: { ids: number[]; attempted: number[] } = batch.context === batchContext ? batch : { ids: [], attempted: [] };
   const eligiblePlayerIds = entries?.map(entry => entry.identity.id).join(",");
   const playerIds = seasonOnly ? undefined : activeBatch.ids.join(",") || undefined;
-  const sortContext = `${scope}:${sport}:${slateId}`;
   // Catalog summaries contain every season metric. NFL sorts locally from one cached
   // response, so default selection and sort direction cannot trigger extra ESPN work.
   const requestMetric = nflDraft ? "fantasy_points" : baseMetric === "name" ? "fantasy_points" : baseMetric;
