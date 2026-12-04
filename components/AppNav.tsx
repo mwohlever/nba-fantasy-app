@@ -1694,7 +1694,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
       </nav>
 
       {/* White shield behind mobile nav */}
-      {!isGroupHomeRoute ? (
+      {!isGroupHomeRoute && !isBracketChallenge ? (
       <div
         className="app-mobile-nav-shield pointer-events-none fixed bottom-[-52px] left-0 right-0 z-[9998] h-28 bg-white sm:hidden"
         aria-hidden="true"
@@ -1705,7 +1705,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
       {!isGroupHomeRoute ? (
       <div
         ref={mobileMoreRef}
-        className={`app-mobile-bottom-nav fixed bottom-[-42px] left-0 right-0 z-[9999] border-t border-slate-200 bg-white px-3 pb-[42px] pt-1 shadow-[0_-6px_16px_rgba(15,23,42,0.10)] sm:hidden${isBracketChallenge ? " app-bracket-challenge-mobile-nav" : ""}`}
+        className={`app-mobile-bottom-nav fixed left-0 right-0 z-[9999] border-t border-slate-200 bg-white shadow-[0_-6px_16px_rgba(15,23,42,0.10)] sm:hidden ${isBracketChallenge ? "app-bracket-challenge-mobile-nav" : "bottom-[-42px] px-3 pb-[42px] pt-1"}`}
       >
         {!isNcaaPickEm && !isNbaSkins && !isBracketChallenge && mobileMoreOpen ? (
           <div className="app-dropdown-panel absolute bottom-full right-3 mb-2 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
@@ -1746,7 +1746,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                 : isBracketChallenge
                   ? "grid-cols-4"
                 : activeSport === "nfl" || activeSport === "golf" || activeSport === "nba" ? "grid-cols-5" : "grid-cols-4"
-          }${isBracketChallenge ? " app-bracket-challenge-mobile-nav-row" : ""}`}
+          }`}
         >
           {displayedMainLinks.map((link) => (
             link.disabled ? (
@@ -1755,7 +1755,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                 aria-disabled="true"
                 className={mobileLinkClass(link.href, true)}
               >
-                <span className="text-lg leading-none">{link.icon}</span>
+                <span className="app-mobile-nav-icon text-lg leading-none">{link.icon}</span>
                 <span className="app-mobile-nav-label">{link.label}</span>
               </span>
             ) : (
@@ -1769,7 +1769,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                 prefetch={shouldPrefetchMobileLink(link.href)}
                 className={mobileLinkClass(link.href)}
               >
-                <span className="text-lg leading-none">{link.icon}</span>
+                <span className="app-mobile-nav-icon text-lg leading-none">{link.icon}</span>
                 <span className="app-mobile-nav-label">{link.label}</span>
               </Link>
             )

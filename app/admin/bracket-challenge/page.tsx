@@ -79,7 +79,7 @@ export default function BracketCommissionerPage() {
   const firstGame = data?.tournaments.find((tournament) => String(tournament.id) === choice)?.firstGame;
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-5 pb-24 text-slate-900">
+    <main className="bracket-settings-page min-h-screen bg-slate-50 px-4 py-5 text-slate-900">
       <div className="mx-auto max-w-3xl space-y-6">
         <AppNav />
         <header>

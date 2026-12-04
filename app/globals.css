@@ -916,16 +916,24 @@ html.dark {
     box-shadow 150ms ease;
 }
 
-/* Bracket Challenge always uses four tabs. Keep its canonical 42px row from
-   growing when longer labels such as "Leaderboard" are present. */
-.app-bracket-challenge-mobile-nav-row {
-  height: 42px;
+/* Shared Bracket Challenge tab bar, including commissioner settings. */
+.app-bracket-challenge-mobile-nav {
+  bottom: 0;
+  margin: 0;
+  padding: 4px max(12px, env(safe-area-inset-right, 0px))
+    calc(4px + env(safe-area-inset-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px));
 }
 
 .app-bracket-challenge-mobile-nav .app-mobile-nav-item {
-  height: 42px;
-  min-height: 42px;
+  min-height: 48px;
   min-width: 0;
+  gap: 3px;
+}
+
+.app-bracket-challenge-mobile-nav .app-mobile-nav-icon {
+  font-size: 20px;
+  line-height: 1;
 }
 
 .app-bracket-challenge-mobile-nav .app-mobile-nav-label {
@@ -933,9 +941,16 @@ html.dark {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  line-height: 1;
+  font-size: 12px;
+  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (width < 40rem) {
+  .bracket-settings-page {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .app-mobile-nav-disabled {

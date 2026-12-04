@@ -101,9 +101,9 @@ test("Bracket Challenge Home keeps the four-cell shell while contest tabs are un
   assert.match(nav, /aria-disabled="true"/);
   assert.doesNotMatch(nav, /isBracketChallenge && !bracketContestId\) \? \(/);
   assert.match(nav, /isBracketChallenge\s*\? "grid-cols-4"/);
-  assert.match(nav, /app-bracket-challenge-mobile-nav-row/);
-  assert.match(css, /\.app-bracket-challenge-mobile-nav-row\s*\{\s*height: 42px;/);
-  assert.match(css, /\.app-bracket-challenge-mobile-nav \.app-mobile-nav-item\s*\{\s*height: 42px;/);
+  assert.match(nav, /app-bracket-challenge-mobile-nav/);
+  assert.match(css, /\.app-bracket-challenge-mobile-nav\s*\{\s*bottom: 0;[^}]*env\(safe-area-inset-bottom/);
+  assert.match(css, /\.app-bracket-challenge-mobile-nav \.app-mobile-nav-item\s*\{\s*min-height: 48px;/);
   assert.match(css, /\.app-bracket-challenge-mobile-nav \.app-mobile-nav-label[\s\S]*white-space: nowrap/);
   assert.match(css, /\.app-bracket-challenge-mobile-nav \.app-mobile-nav-label[\s\S]*text-overflow: ellipsis/);
   assert.match(css, /\.app-mobile-nav-disabled\s*\{\s*pointer-events: none;/);
@@ -117,9 +117,11 @@ test("Bracket Challenge keeps AppNav's established fixed mobile navigation path"
   const live = read("app/bracket-challenge/[contestId]/live/page.tsx");
 
   assert.doesNotMatch(nav, /createPortal|document\.body|mobileNavMounted/);
-  assert.match(nav, /app-mobile-bottom-nav fixed bottom-\[-42px\]/);
+  assert.match(nav, /app-mobile-bottom-nav fixed left-0 right-0/);
   assert.match(nav, /app-mobile-nav-shield pointer-events-none fixed bottom-\[-52px\]/);
-  for (const page of [home, leaderboard, bracket, live]) {
+  const commissioner = read("app/admin/bracket-challenge/page.tsx");
+  const contestAdmin = read("app/bracket-challenge/[contestId]/admin/page.tsx");
+  for (const page of [home, leaderboard, bracket, live, commissioner, contestAdmin]) {
     assert.match(page, /<AppNav \/>/);
   }
 });
