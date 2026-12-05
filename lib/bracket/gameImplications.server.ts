@@ -7,6 +7,7 @@ import { bracketContestLockContext, type BracketContestLockContext } from "./lif
 import { bracketTopologyFromRows } from "./persistence";
 import { bracketResultsFromOfficialGames, bracketScoringRulesFromSnapshot } from "./scoring";
 import { officialBracketGameScore, officialChampionshipTotal } from "./ranking";
+import { analyzeCompetitionScenarios, type CompetitionScenarios } from "./competitionScenarios";
 import { deriveGameImplications, type GameImplications } from "./gameImplications";
 import { validateBracketPicks } from "./topology";
 import type { BracketPicks } from "./types";
@@ -23,6 +24,7 @@ export type ImplicationsResponse = {
   contestLock: BracketContestLockContext;
   readiness: "selection_required" | "snapshot_pending" | "field_pending" | "available";
   game: { gameId: string; bracketGameId: number; providerEventId: string | null; officialStatus: string; officialWinner: string | null; officialChampionshipScore?: { homeTeamId: string; awayTeamId: string; homeScore: number; awayScore: number } } | null;
+  competitionScenarios?: CompetitionScenarios | null;
   analysis: GameImplications | null; teamNames: Record<string, string>;
   freshness: { readAt: string; topologyVersion: number; resultsVersion: string };
 };
@@ -135,16 +137,30 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     picks = Object.fromEntries((picksResult.data ?? []).flatMap((row) => keys.has(Number(row.game_id)) ? [[keys.get(Number(row.game_id))!, row.picked_team_id]] : []));
     rules = detail.contest.rulesSnapshot;
   }
-  result.analysis = deriveGameImplications({ topology, gameId: game.gameKey,
-    results: bracketResultsFromOfficialGames(detail.games.map((row) => ({ gameId: row.gameKey, status: row.status, winnerTeamId: row.winnerTeamId }))),
+  const results = bracketResultsFromOfficialGames(detail.games.map((row) => ({
+    gameId: row.gameKey, status: row.status, winnerTeamId: row.winnerTeamId,
+  })));
+  const frozenEntries = poolReady ? rows.map((row) => {
+    const entrant = one(row.bracket_entrants)!;
+    const master = one(row.bracket_master_brackets)!;
+    return {
+      id: Number(row.id), label: subjectFor(master, entrant, row).label,
+      entrantName: entrant.display_name, bracketNumber: master.bracket_number,
+      picks: row.picks_snapshot!, rules: bracketScoringRulesFromSnapshot(row.rules_snapshot, topology),
+      rulesSnapshot: row.rules_snapshot, frozenPrediction: row.tiebreaker_value,
+    };
+  }) : null;
+  result.analysis = deriveGameImplications({ topology, gameId: game.gameKey, results,
     officialTotal,
     subject: { id: subject.entryId, label: subject.label, entrantName: subject.entrantName, bracketNumber: subject.bracketNumber,
       picks, rules: bracketScoringRulesFromSnapshot(rules, topology), rulesSnapshot: rules,
       frozenPrediction: subject.snapshotStatus === "frozen" ? selected?.tiebreaker_value : null },
-    rivals: poolReady ? rows.map((row) => ({ id: Number(row.id), label: subjectFor(one(row.bracket_master_brackets)!, one(row.bracket_entrants)!, row).label,
-      entrantName: one(row.bracket_entrants)!.display_name, bracketNumber: one(row.bracket_master_brackets)!.bracket_number,
-      picks: row.picks_snapshot!, rules: bracketScoringRulesFromSnapshot(row.rules_snapshot, topology),
-      rulesSnapshot: row.rules_snapshot, frozenPrediction: row.tiebreaker_value })) : null,
+    rivals: frozenEntries,
   });
+  if (locked && frozenEntries && subject.entryId !== null) {
+    result.competitionScenarios = analyzeCompetitionScenarios({
+      topology, results, entries: frozenEntries, subjectId: subject.entryId, gameId: game.gameKey, officialTotal,
+    });
+  }
   return result;
 }

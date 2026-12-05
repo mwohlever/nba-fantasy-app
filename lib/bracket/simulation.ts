@@ -1,3 +1,5 @@
+import { analyzeCompetitionScenarios, type ScenarioEntry } from "./competitionScenarios";
+import { closestChampionshipTotal } from "./ranking";
 import { downstreamGameIds } from "./dependencies";
 import { deriveGameImplications } from "./gameImplications";
 import { resolveBracketGame, validateBracketPicks } from "./topology";
@@ -30,14 +32,14 @@ const selections = [
   [9, 12, 10, 11, 9, 12, 10, 11, 9, 10, 9], // Casey's major upset bracket.
   [8, 5, 7, 6, 1, 4, 2, 3, 1, 2, 2], // Taylor wins today but loses River in the next round.
 ];
-export const simulationEntries = ["Alex", "Jordan", "Casey", "Taylor"].map((name, index) => ({ id: index + 1, label: `${name} (fictional) · Bracket 1`,
+export const simulationEntries: Array<ScenarioEntry & { label: string; entrantName: string; entrantId?: string; bracketNumber?: number }> = ["Alex", "Jordan", "Casey", "Taylor"].map((name, index) => ({ id: index + 1, entrantName: name, label: `${name} (fictional) · Bracket 1`,
   picks: Object.fromEntries(simulationTopology.games.map((node, i) => [node.id, `sim-team-${selections[index][i]}`])) as BracketPicks,
   // Casey’s alternate points exercise per-entry frozen scoring in the fictional fixture.
   rules: index === 2 ? { first_round: 7, quarterfinal: 19, semifinal: 33, championship: 61 }
     : { first_round: 10, quarterfinal: 20, semifinal: 40, championship: 80 } }));
 
 export type SimulationPhase = "pregame" | "live" | "provider_final" | "official_final";
-export type SimulationState = { results: BracketResults; phases: Record<string, SimulationPhase>; winners: Record<string, string>; revision: number; preset?: string };
+export type SimulationState = { results: BracketResults; phases: Record<string, SimulationPhase>; winners: Record<string, string>; revision: number; preset?: string; championshipTotal?: number };
 export const initialSimulationState = (): SimulationState => ({ results: {}, phases: {}, winners: {}, revision: 0 });
 
 /** A correction/removal invalidates descendants before rebuilding the official result map. */
@@ -56,9 +58,15 @@ export function transitionSimulation(state: SimulationState, gameId: string, pha
   delete next.results[gameId];
   next.phases[gameId] = phase;
   if (chosen && participants.includes(chosen)) next.winners[gameId] = chosen; else delete next.winners[gameId];
+  if (!next.results.champ || gameId === "champ" && oldResult !== newResult) delete next.championshipTotal;
   if (newResult) next.results[gameId] = newResult;
   validateBracketResults(simulationTopology, next.results);
   return next;
+}
+
+export function correctSimulationChampionshipTotal(state: SimulationState, total: number): SimulationState {
+  if (!state.results.champ || !Number.isSafeInteger(total) || total < 1) throw new Error("Finalize the championship before correcting its score.");
+  return { ...state, championshipTotal: total, revision: state.revision + 1 };
 }
 
 /** Convenience for later-round testing: establishes legal feeders using an explicitly chosen fictional bracket. */
@@ -92,10 +100,13 @@ export function simulationMatchup(state: SimulationState, gameId: string): { mat
   if (phase === "pregame" || node.teamIds.some((id) => !id)) return { matchup, provider: null };
   const selected = state.winners[gameId] ?? node.teamIds[0];
   const live = phase === "live";
+  const correctedTotal = gameId === "champ" && phase === "official_final" ? state.championshipTotal : undefined;
+  const winnerScore = correctedTotal === undefined ? 27 : Math.floor(correctedTotal / 2) + 1;
+  const loserScore = correctedTotal === undefined ? 17 : correctedTotal - winnerScore;
   const toTeam = (id: string) => {
     const team = simulationTeams.find((team) => team.providerTeamId === id)!;
     return { id, displayName: team.displayName, abbreviation: team.abbreviation, logo: team.logoUrl, rank: team.seed,
-      record: null, conferenceId: null, score: id === selected ? live ? 14 : 27 : live ? 7 : 17, winner: !live && id === selected };
+      record: null, conferenceId: null, score: id === selected ? live ? 14 : winnerScore : live ? 7 : loserScore, winner: !live && id === selected };
   };
   return { matchup, provider: { espnEventId: `simulation-${gameId}`, name: "Simulated CFP game", shortName: null, kickoffAt: "",
     awayTeam: toTeam(node.teamIds[0]!), homeTeam: toTeam(node.teamIds[1]!), status: live ? "in" : "post", statusDetail: live ? "Q3 · 8:42 (simulated)" : "Final (simulated)",
@@ -104,9 +115,9 @@ export function simulationMatchup(state: SimulationState, gameId: string): { mat
 
 export function simulationResponse(state: SimulationState, gameId: string | undefined, selection?: ImplicationSelection, preLock = false): ImplicationsResponse {
   const entries = simulationEntriesFor(state);
-  const subjects: ImplicationSubject[] = entries.map((entry, index) => ({ contestId: "cfp-simulation", competitionId: 0,
-    entryId: entry.id, masterBracketId: `sim-master-${entry.id}`, entrantId: `sim-entrant-${entry.id}`, entrantName: ["Alex", "Jordan", "Casey", "Taylor"][index],
-    isAccountOwner: index === 0, bracketNumber: 1, label: entry.label, snapshotStatus: "frozen" }));
+  const subjects: ImplicationSubject[] = entries.map((entry) => ({ contestId: "cfp-simulation", competitionId: 0,
+    entryId: entry.id, masterBracketId: `sim-master-${entry.id}`, entrantId: entry.entrantId ?? `sim-entrant-${entry.id}`, entrantName: entry.entrantName,
+    isAccountOwner: (entry.entrantId ?? `sim-entrant-${entry.id}`) === "sim-entrant-1", bracketNumber: entry.bracketNumber ?? 1, label: entry.label, snapshotStatus: "frozen" }));
   const subject = subjects.find((row) => row.entryId === selection?.entryId) ?? null;
   const node = gameId ? simulationTopology.games.find((row) => row.id === gameId) : undefined;
   if (gameId && !node) throw new Error("Unknown simulation game.");
@@ -117,22 +128,40 @@ export function simulationResponse(state: SimulationState, gameId: string | unde
   const contestLock = bracketContestLockContext(lock, evaluatedAt);
   const visibility = bracketInsightVisibility(lock, entries.map((entry) => ({ id: entry.id, entrantId: `sim-entrant-${entry.id}`,
     lockedAt: "2000-01-01T00:00:00.000Z", picks: entry.picks, rulesSnapshot: { scoring: { roundPoints: entry.rules } } })), evaluatedAt);
-  const officialProvider = node?.roundKey === "championship" && state.results[node.id] ? simulationMatchup(state, node.id).provider : null;
+  const championshipProvider = state.results.champ ? simulationMatchup(state, "champ").provider : null;
+  const officialProvider = node?.roundKey === "championship" ? championshipProvider : null;
+  const officialTotal = championshipProvider ? championshipProvider.homeTeam.score! + championshipProvider.awayTeam.score! : null;
+  const competitionScenarios = node && entry && visibility.pool === "available" && state.preset && state.preset in exactPresets
+    ? analyzeCompetitionScenarios({ topology: simulationTopology, results: state.results, entries, subjectId: entry.id, gameId: node.id, officialTotal })
+    : null;
   return { groupId: "simulation-only", contestId: "cfp-simulation", competitionId: 0, subjects, subject,
     contestLock, poolState: visibility.pool, readiness: subject ? "available" : "selection_required",
     game: node ? { gameId: node.id, bracketGameId: simulationTopology.games.indexOf(node) + 1, providerEventId: null,
       officialStatus: state.results[node.id] ? "final" : state.phases[node.id] === "live" ? "in_progress" : "scheduled", officialWinner: state.results[node.id] ?? null,
       ...(officialProvider ? { officialChampionshipScore: { homeTeamId: officialProvider.homeTeam.id, awayTeamId: officialProvider.awayTeam.id,
         homeScore: officialProvider.homeTeam.score!, awayScore: officialProvider.awayTeam.score! } } : {}) } : null,
-    analysis: node && entry ? deriveGameImplications({ topology: simulationTopology, gameId: node.id, results: state.results, subject: entry,
+    competitionScenarios,
+    analysis: node && entry ? deriveGameImplications({ topology: simulationTopology, gameId: node.id, results: state.results, subject: entry, officialTotal,
       rivals: visibility.pool === "available" ? entries : null }) : null,
     teamNames: Object.fromEntries(simulationTeams.map((team) => [team.providerTeamId, team.displayName])),
     freshness: { readAt: new Date().toISOString(), topologyVersion: 1, resultsVersion: String(state.revision) } };
 }
 
 export function simulationStandings(state: SimulationState) {
-  return simulationEntriesFor(state).map((entry) => ({ id: entry.id, label: entry.label, ...scoreBracket(simulationTopology, entry.picks, state.results, entry.rules) }));
+  return simulationEntriesFor(state).map((entry) => ({ id: entry.id, label: entry.label, prediction: entry.frozenPrediction, ...scoreBracket(simulationTopology, entry.picks, state.results, entry.rules) }));
 }
+
+const exactPresets: Record<string, { label: string; gameId: string; feeder: number; entryId: number; winner?: string }> = {
+  "exact-rival": { label: "Exact · A rival can be eliminated", gameId: "sf-1", feeder: 1, entryId: 3 },
+  "exact-self": { label: "Exact · The viewed bracket needs a win", gameId: "champ", feeder: 1, entryId: 4 },
+  "exact-champion-alive": { label: "Exact · Champion gone, first still possible", gameId: "sf-2", feeder: 1, entryId: 4, winner: "sim-team-3" },
+  "exact-champion-out": { label: "Exact · Champion gone and eliminated", gameId: "sf-1", feeder: 1, entryId: 1, winner: "sim-team-8" },
+  "exact-clinch": { label: "Exact · A win can clinch first", gameId: "champ", feeder: 1, entryId: 1 },
+  "exact-clinched": { label: "Exact · Already clinched", gameId: "champ", feeder: 3, entryId: 3 },
+  "exact-tiebreak": { label: "Exact · Identical picks, different predictions", gameId: "champ", feeder: 4, entryId: 1 },
+  "exact-correction": { label: "Exact · Final score and winner corrections", gameId: "champ", feeder: 4, entryId: 1, winner: "sim-team-2" },
+  "exact-multiple": { label: "Exact · One participant, two brackets", gameId: "sf-1", feeder: 1, entryId: 1 },
+};
 
 export const simulationPresets = [
   { id: "default", label: "Original conflicting paths" }, { id: "standard", label: "Conflicting picks · standard CFP scoring" }, { id: "unanimous", label: "Everyone agrees; later picks split" },
@@ -140,11 +169,12 @@ export const simulationPresets = [
   { id: "opposed", label: "Opposing semifinal picks" }, { id: "shared", label: "Earn today; preserve a rival’s bigger path" },
   { id: "eliminated", label: "Viewed pick already eliminated" }, { id: "upset", label: "Major upset and lost future picks" },
   { id: "championship", label: "Championship: split contest" }, { id: "complete", label: "Completed tournament and final positions" },
+  ...Object.entries(exactPresets).map(([id, preset]) => ({ id, label: preset.label })),
 ];
 
 export function simulationEntriesFor(state: SimulationState) {
   const entries = simulationEntries.map((entry) => ({ ...entry, picks: { ...entry.picks }, rules: { ...entry.rules } }));
-  if (state.preset === "standard") for (const entry of entries) entry.rules = { ...simulationEntries[0].rules };
+  if (state.preset === "standard" || state.preset && state.preset in exactPresets) for (const entry of entries) entry.rules = { ...simulationEntries[0].rules };
   if (state.preset === "quiet") for (const entry of entries) { entry.picks = { ...simulationEntries[3].picks }; entry.rules = { ...simulationEntries[0].rules }; }
   if (state.preset === "unanimous") for (const [index, entry] of entries.entries()) {
     entry.picks = { ...simulationEntries[0].picks, "qf-1": "sim-team-8", "qf-2": index < 2 ? "sim-team-5" : "sim-team-4",
@@ -155,6 +185,16 @@ export function simulationEntriesFor(state: SimulationState) {
     entry.picks = { ...simulationEntries[3].picks, champ: index < 2 ? "sim-team-1" : "sim-team-2" };
     entry.rules = { ...simulationEntries[0].rules };
   }
+  if (state.preset === "exact-tiebreak" || state.preset === "exact-correction") {
+    for (const [index, entry] of entries.entries()) {
+      entry.picks = { ...simulationEntries[3].picks };
+      entry.rulesSnapshot = { tiebreaker: closestChampionshipTotal };
+      entry.frozenPrediction = [44, 56, 68, null][index];
+    }
+  }
+  if (state.preset === "exact-multiple") entries.push({
+    ...entries[1], id: 5, entrantName: "Alex", entrantId: "sim-entrant-1", bracketNumber: 2, label: "Alex · Bracket 2",
+  });
   for (const entry of entries) validateBracketPicks(simulationTopology, entry.picks);
   return entries;
 }
@@ -169,6 +209,12 @@ export function loadSimulationPreset(preset: string, revision = 0) {
   if (preset === "championship" || preset === "complete") {
     state = prepareSimulationMatchup(state, "champ", 4); gameId = "champ";
     if (preset === "complete") state = transitionSimulation(state, "champ", "official_final", "sim-team-2");
+  }
+  const exact = exactPresets[preset];
+  if (exact) {
+    ({ gameId, entryId } = exact);
+    state = prepareSimulationMatchup(state, gameId, exact.feeder);
+    if (exact.winner) state = transitionSimulation(state, gameId, "official_final", exact.winner);
   }
   return { state, gameId, entryId, contestLocked: true };
 }

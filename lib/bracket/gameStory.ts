@@ -88,10 +88,14 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
         if (correct.length === 1) recap.push(`${entry(correct[0].entryId)} ${correct[0].isSubject && own ? "were" : "was"} the only entry to pick ${team(winner)} as champion.`);
         if (a.tournamentComplete && a.finalStandings) {
           const viewed = a.finalStandings.find((row) => row.isSubject)!;
-          recap.push(`${who} finished ${viewed.tied ? "tied " : ""}#${viewed.rank} with ${viewed.earned} points.`);
+          const awaitingScore = data.competitionScenarios?.awaitingChampionshipScore;
+          recap.push(awaitingScore
+            ? `${who} ${own ? "are" : "is"} ${viewed.tied ? "tied " : ""}#${viewed.rank} on bracket points with ${viewed.earned}.`
+            : `${who} finished ${viewed.tied ? "tied " : ""}#${viewed.rank} with ${viewed.earned} points.`);
           if (viewed.tiebreakerDistance != null) recap.push(`${who} finished ${viewed.tiebreakerDistance} points from the official combined championship score on the tiebreaker.`);
           const leaders = a.finalStandings.filter((row) => row.rank === 1);
-          recap.push(`${join(leaders.map((row) => entry(row.entryId)))} ${leaders.length === 1 ? "finished first" : "shared first place"} with ${leaders[0].earned} points.`);
+          if (awaitingScore) recap.push("The final combined championship score is needed to settle the tiebreaker.");
+          else recap.push(`${join(leaders.map((row) => entry(row.entryId)))} ${leaders.length === 1 ? "finished first" : "shared first place"} with ${leaders[0].earned} points.`);
         }
       }
     } else {

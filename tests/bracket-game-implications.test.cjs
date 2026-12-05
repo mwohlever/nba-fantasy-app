@@ -204,6 +204,8 @@ test('same master in another Group contest cannot leak or supply scoring rules',
   assert.equal(second.subject.masterBracketId, valid.subject.masterBracketId);
   assert.equal(second.subject.entryId, 99);
   assert.equal(second.analysis.totalEntries, 1);
+  assert.deepEqual(valid.competitionScenarios.current.entries.map(row => row.entryId), [1, 2, 3]);
+  assert.deepEqual(second.competitionScenarios.current.entries.map(row => row.entryId), [99]);
   assert.equal(second.analysis.subject.pick, "B");
   assert.equal(second.analysis.outcomes.find(row => row.teamId === "B").subject.immediatePoints, 999);
   assert.equal(await getBracketGameImplications(user, 'contest1', { entryId: 1, gameId: 'left' }), null);
@@ -216,6 +218,7 @@ test('pre-lock managed draft is personal only; other entrant picks remain privat
   assert.equal(result.analysis.outcomes[1].subject.immediatePoints, 1);
   assert.equal(result.poolState, 'pre_lock');
   assert.equal(result.analysis.totalEntries, null);
+  assert.equal(result.competitionScenarios, undefined);
   assert.ok(result.analysis.exposure.every(row => row.championEntries === null && row.selectedCount === null));
   assert.ok(result.subjects.every(row => row.entrantId === 'managed'));
   assert.ok('error' in await getBracketGameImplications(user, 'contest1', { entryId: 1, gameId: 'left' }));
@@ -224,6 +227,7 @@ test('missing snapshots preserve personal insight but suppress every Group compa
   setup(); tables.bracket_entries[2].picks_snapshot = null;
   const result = await getBracketGameImplications(user, 'contest1', { entryId: 1, gameId: 'left' });
   assert.equal(result.poolState, 'freezing');
+  assert.equal(result.competitionScenarios, undefined);
   assert.equal(result.analysis.subject.pick, 'A');
   assert.equal(result.analysis.outcomes[0].rivals, null);
   const pending = await getBracketGameImplications(user, 'contest1', { entryId: 3, gameId: 'left' });
@@ -235,6 +239,7 @@ test('invalid rival scoring snapshots keep personal analysis available and compa
   assert.equal((await getBracketGameImplications(user, "contest1", {})).poolState, "freezing");
   const result = await getBracketGameImplications(user, 'contest1', { entryId: 1, gameId: 'left' });
   assert.equal(result.poolState, 'freezing');
+  assert.equal(result.competitionScenarios, undefined);
   assert.equal(result.analysis.subject.pick, 'A');
   assert.equal(result.analysis.otherEntries, null);
 });

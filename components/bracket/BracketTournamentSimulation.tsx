@@ -5,7 +5,7 @@ import BracketGameCenter from "./BracketGameCenter";
 import type { ImplicationsDataSource } from "./BracketGameImplications";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { BracketGameCenterTab } from "@/lib/bracket/liveState";
-import { initialSimulationState, prepareSimulationMatchup, simulationMatchup, simulationResponse,
+import { correctSimulationChampionshipTotal, initialSimulationState, prepareSimulationMatchup, simulationMatchup, simulationResponse,
   simulationStandings, simulationTopology, simulationTeams, transitionSimulation, simulationPresets, loadSimulationPreset, type SimulationPhase } from "@/lib/bracket/simulation";
 import { resolveBracketGame } from "@/lib/bracket/topology";
 
@@ -45,7 +45,7 @@ export default function BracketTournamentSimulation() {
           const preset = loadSimulationPreset(event.target.value, state.revision); setState(preset.state); setGameId(preset.gameId); setEntryId(preset.entryId);
           setContestLocked(preset.contestLocked); setTab("implications"); setShowGame(true); setError("");
         }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">{simulationPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
-        <p className="text-xs text-slate-300">{state.preset === "standard" ? "All entrants use 10 / 20 / 40 / 80 scoring." : "Some scenarios give Casey different frozen scoring to exercise snapshot handling."}</p>
+        <p className="text-xs text-slate-300">{(state.preset === "standard" || state.preset?.startsWith("exact-")) ? "All entrants use 10 / 20 / 40 / 80 scoring." : "Some scenarios give Casey different frozen scoring to exercise snapshot handling."}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-xs font-bold">CFP game<select aria-label="Simulation game" value={gameId} onChange={(event) => { setGameId(event.target.value); setShowGame(true); setError(""); }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">
             {simulationTopology.games.map((game) => <option key={game.id} value={game.id}>{round(game.roundKey)} · Game {game.gameOrder}</option>)}
@@ -61,6 +61,13 @@ export default function BracketTournamentSimulation() {
           {!ready ? <button type="button" onClick={() => { setState(prepareSimulationMatchup(state, gameId, entryId)); setError(""); }} className="rounded-lg border border-amber-300/40 px-3 py-2 font-bold text-amber-100">Prepare legal feeder results from viewed picks</button> : null}
           <button type="button" onClick={reset} className="ml-auto rounded-lg border border-slate-600 px-3 py-2 font-bold">Reset simulation</button>
         </div>
+        {gameId === "champ" && phase === "official_final" && state.preset?.startsWith("exact-") ? <label className="block text-xs font-bold">
+          Official combined championship score<select aria-label="Official combined championship score" value={state.championshipTotal ?? 44}
+            onChange={(event) => setState(correctSimulationChampionshipTotal(state, Number(event.target.value)))}
+            className="ml-2 rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">
+            {[44, 50, 56, 62, 68].map((total) => <option key={total}>{total}</option>)}
+          </select>
+        </label> : null}
         {!contestLocked && phase !== "pregame" ? <p className="text-xs text-amber-200">Privacy test: this simulated game state does not change the contest lock. Production uses its authoritative contest deadline and persisted state.</p> : null}
         {!ready ? <p className="text-xs text-amber-200">Finalize the earlier games to establish the participants, or use the feeder-results button. Future matchups remain conditional until then.</p> : null}
         {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
@@ -69,7 +76,7 @@ export default function BracketTournamentSimulation() {
         gameLabel={`${round(selected.roundKey)} · Game ${selected.gameOrder} · Simulation`} tab={tab} onTabChange={setTab}
         selection={{ entryId }} selectionRequested onSelectionChange={onSelectionChange} isolatedSource={isolatedSource}
         onBack={() => setShowGame(false)} /> : <section className="grid gap-2 sm:grid-cols-2" aria-label="Simulation games">{simulationTopology.games.map((game) => <button type="button" key={game.id} onClick={() => { setGameId(game.id); setShowGame(true); }} className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-4 text-left font-bold">{round(game.roundKey)} · Game {game.gameOrder}</button>)}</section>}
-      {contestLocked ? <section className="border-t border-slate-700 pt-3" aria-label="Simulated scoring"><h2 className="text-xs font-bold text-slate-400">Fictional contest · current points / points still possible</h2><div className="mt-2 grid gap-2 sm:grid-cols-4">{simulationStandings(state).map((entry) => <p key={entry.id} className="text-xs"><strong>{entry.label}</strong><br />{entry.pointsEarned} earned · {entry.pointsStillAvailable} still possible</p>)}</div></section> : null}
+      {contestLocked ? <section className="border-t border-slate-700 pt-3" aria-label="Simulated scoring"><h2 className="text-xs font-bold text-slate-400">Fictional contest · current points / points still possible</h2><div className="mt-2 grid gap-2 sm:grid-cols-4">{simulationStandings(state).map((entry) => <p key={entry.id} className="text-xs"><strong>{entry.label}</strong><br />{entry.pointsEarned} earned · {entry.pointsStillAvailable} still possible{entry.prediction != null ? <><br />Championship prediction {entry.prediction}</> : null}</p>)}</div></section> : null}
     </div>
   </main>;
 }

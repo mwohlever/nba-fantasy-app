@@ -14,7 +14,7 @@ import {
   validateBracketTopology,
 } from "./topology";
 
-function pointsForRound(
+export function pointsForRound(
   roundKey: string,
   scoringRules: BracketScoringRules,
 ): number {

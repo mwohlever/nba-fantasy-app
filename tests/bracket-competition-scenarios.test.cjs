@@ -1,0 +1,127 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const ts = require('typescript');
+require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, filename);
+const { analyzeCompetitionScenarios } = require('../lib/bracket/competitionScenarios.ts');
+const { scoreBracket } = require('../lib/bracket/scoring.ts');
+const { resolveBracketGame } = require('../lib/bracket/topology.ts');
+const { competitionStory } = require('../lib/bracket/competitionStory.ts');
+const sim = require('../lib/bracket/simulation.ts');
+
+const topology = sim.simulationTopology;
+const scenario = (name) => {
+  const fixture = sim.loadSimulationPreset(name);
+  const read = (state = fixture.state, preLock = false) =>
+    sim.simulationResponse(state, fixture.gameId, { entryId: fixture.entryId }, preLock);
+  return { ...fixture, read, data: read() };
+};
+const exact = (entries, results = {}, gameId = 'r1-1', officialTotal = null) =>
+  analyzeCompetitionScenarios({ topology, results, entries, subjectId: entries[0].id, gameId, officialTotal });
+
+test('enumerates all 2,048 legal CFP paths and agrees with canonical scoring and points ranks', () => {
+  const entries = sim.simulationEntriesFor(sim.loadSimulationPreset('standard').state);
+  entries[0] = { ...entries[0], picks: { 'r1-1': 'sim-team-8' }, rules: { ...entries[0].rules, first_round: 2.1 } };
+  entries[2].rules = { first_round: 3.1, quarterfinal: 10.1, semifinal: 20, championship: 60 };
+  const analyze = exact(entries);
+  const outcomeRanks = entries.map(() => []);
+  const results = {};
+  let paths = 0;
+  function visit(index) {
+    const game = topology.games[index];
+    if (!game) {
+      const scores = entries.map(entry => scoreBracket(topology, entry.picks, results, entry.rules).pointsEarned);
+      scores.forEach((score, i) => outcomeRanks[i].push(scores.filter(other => other > score).length + 1));
+      paths++;
+      return;
+    }
+    for (const team of resolveBracketGame(topology, game.id, results).teamIds) {
+      results[game.id] = team;
+      visit(index + 1);
+    }
+    delete results[game.id];
+  }
+  visit(0);
+  assert.equal(paths, 2048);
+  assert.equal(analyze.current.paths, paths);
+  assert.equal(analyze.comparison.outcomes[0].paths, 1024);
+  assert.equal(analyze.comparison.outcomes[1].paths, 1024);
+  assert.deepEqual(analyze.current.entries.map(row => [row.bestRank, row.worstRank]),
+    outcomeRanks.map(ranks => [Math.min(...ranks), Math.max(...ranks)]));
+  assert.deepEqual(exact(entries), analyze);
+  assert.equal(analyzeCompetitionScenarios({ topology, results: {}, entries, subjectId: 1, gameId: 'r1-1', maxRemainingGames: 10 }), null);
+  assert.ok(analyze.current.headToHead.some(row => row.canLead && row.canTrail));
+});
+
+test('qualifies necessary game outcomes, new elimination, and clinches without repeating an existing clinch', () => {
+  const rival = scenario('exact-rival');
+  assert.match(competitionStory(rival.data).headline, /would eliminate Alex/);
+  const self = scenario('exact-self');
+  assert.equal(self.data.competitionScenarios.comparison.outcomes.filter(outcome =>
+    outcome.entries.find(row => row.entryId === self.entryId).requiresThisWinner).length, 1);
+  assert.match(competitionStory(self.data).headline, /needs Harbor Bears/);
+  assert.match(competitionStory(scenario('exact-clinch').data).headline, /can clinch first/);
+  const clinched = scenario('exact-clinched');
+  assert.match(competitionStory(clinched.data).current, /has clinched first/);
+  assert.ok(clinched.data.competitionScenarios.comparison.outcomes.every(outcome =>
+    !outcome.entries.find(row => row.entryId === clinched.entryId).newlyClinchedOutright));
+});
+
+test('unknown championship score keeps tiebreaker paths conditional and corrections use frozen predictions', () => {
+  const tie = scenario('exact-tiebreak');
+  const [alex, jordan, casey, missing] = tie.data.competitionScenarios.current.entries;
+  assert.ok([alex, jordan, casey, missing].every(row => row.clinchedShareOnPoints && row.onlyTieOnPoints));
+  assert.ok([alex, jordan, casey].every(row => row.canWinOutright && !row.clinchedOutright));
+  assert.ok(missing.eliminated);
+  assert.match(competitionStory(tie.data).tiebreaker, /combined championship score/);
+  const final = scenario('exact-correction');
+  assert.ok(final.data.competitionScenarios.current.entries[0].clinchedOutright);
+  const corrected = final.read(sim.correctSimulationChampionshipTotal(final.state, 56));
+  assert.equal(corrected.game.officialWinner, final.data.game.officialWinner);
+  assert.ok(corrected.competitionScenarios.current.entries[1].clinchedOutright);
+  assert.equal(corrected.analysis.finalStandings[0].entryId, 2);
+  const shared = final.read(sim.correctSimulationChampionshipTotal(final.state, 50));
+  assert.ok(shared.competitionScenarios.current.entries[0].clinchedShare);
+  assert.equal(shared.competitionScenarios.current.entries[0].clinchedOutright, false);
+});
+
+test('a champion loss can preserve or end contention, and historical comparisons ignore unrelated future finals', () => {
+  assert.match(competitionStory(scenario('exact-champion-alive').data).headline, /first place is still possible/);
+  assert.match(competitionStory(scenario('exact-champion-out').data).current, /out of first-place contention/);
+  const fixture = scenario('exact-correction');
+  const entries = sim.simulationEntriesFor(fixture.state);
+  const early = { 'r1-1': fixture.state.results['r1-1'] };
+  const before = exact(entries, early);
+  const after = exact(entries, fixture.state.results);
+  assert.deepEqual(after.comparison, before.comparison);
+  assert.equal(after.current.paths, 1);
+  assert.equal(after.comparison.overall.paths, 2048);
+});
+
+test('live or provider-final simulator state does not change scenario paths; private and managed entries are scoped', () => {
+  const fixture = scenario('exact-multiple');
+  const before = fixture.data.competitionScenarios;
+  const teamId = resolveBracketGame(topology, fixture.gameId, fixture.state.results).teamIds[0];
+  for (const phase of ['live', 'provider_final']) {
+    assert.deepEqual(fixture.read(sim.transitionSimulation(fixture.state, fixture.gameId, phase, teamId)).competitionScenarios, before);
+  }
+  assert.equal(fixture.read(fixture.state, true).competitionScenarios, null);
+  assert.equal(competitionStory({ ...fixture.data, poolState: 'freezing' }), null);
+  assert.equal(fixture.data.subjects.filter(subject => subject.entrantId === 'sim-entrant-1').length, 2);
+  assert.ok(before.current.entries.some(row => row.entryId === 5));
+});
+
+test('a guaranteed tiebreaker edge stays conditional until an official championship score exists', () => {
+  const fixture = scenario('exact-tiebreak');
+  const entries = sim.simulationEntriesFor(fixture.state).map((entry, index) => ({
+    ...entry, frozenPrediction: index === 0 ? 44 : null,
+  }));
+  const pending = exact(entries, fixture.state.results, 'champ').current.entries[0];
+  assert.ok(pending.clinchedShareOnPoints && pending.clinchedOutrightWithRecordedScore);
+  assert.equal(pending.clinchedOutright, false);
+  const settled = exact(entries, { ...fixture.state.results, champ: 'sim-team-2' }, 'champ', 55);
+  assert.equal(settled.current.entries[0].clinchedOutright, true);
+});

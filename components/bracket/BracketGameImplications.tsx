@@ -5,6 +5,7 @@ import type { LiveScoreGame } from "@/components/live-scores/LiveScoreCard";
 import type { ImplicationSelection, ImplicationSubject, ImplicationsResponse } from "@/lib/bracket/gameImplications.server";
 import { implicationSelectionQuery, matchesImplicationContext, implicationLockConsistent, implicationReadStamp } from "@/lib/bracket/implicationsContext";
 import { parseBracketLiveState, resolveImplicationSubject, selectionForSubject } from "@/lib/bracket/liveState";
+import { competitionStory } from "@/lib/bracket/competitionStory";
 import { gameImplicationsNarrative } from "@/lib/bracket/implicationsNarrative";
 
 export type ImplicationsDataSource = {
@@ -108,6 +109,7 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
     (cohort.poolState !== null && cohort.poolState !== matching.poolState || matching.contestLock && cohort.locked !== matching.contestLock.locked)) ? matching : null;
   const error = failure?.key === key ? failure.message : "";
   const listError = listFailure?.contestId === contestId ? listFailure.message : "";
+  const competition = data ? competitionStory(data) : null;
   const narrative = data ? gameImplicationsNarrative(data, game) : null;
   const refresh = () => { setFailure(null); setResult(null); setListFailure(null); setRetry((value) => value + 1); };
   if (!gameId) return <p className="p-4 text-sm text-slate-600">This development event isn’t part of the CFP bracket. Game implications are available on tournament games.</p>;
@@ -128,8 +130,8 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
               : <>
                 <header data-story-kind={narrative.story?.significance.primary.kind}>
                   <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-sky-700">{narrative.story?.phase === "official" ? "The aftermath" : narrative.story?.phase === "live" ? "As it stands" : narrative.story?.phase === "provider_final" ? "Updating brackets" : "Why this game matters"}</p>
-                  <h2 className="text-xl font-black leading-snug text-slate-950">{narrative.story?.main.headline}</h2>
-                  {narrative.story?.main.body ? <p className="mt-2">{narrative.story.main.body}</p> : null}
+                  <h2 className="text-xl font-black leading-snug text-slate-950">{competition?.headline ?? narrative.story?.main.headline}</h2>
+                  {!competition?.headline && narrative.story?.main.body ? <p className="mt-2">{narrative.story.main.body}</p> : null}
                   {selected.snapshotStatus === "draft" ? <p className="mt-1 text-xs text-slate-500">Private draft · current contest rules</p> : null}
                 </header>
                 {narrative.story?.showOutcomes ? <section aria-label="Possible outcomes" className="grid gap-3 sm:grid-cols-2">
@@ -153,8 +155,15 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                           {card.futureKept > 0 ? <div className="flex justify-between gap-2"><dt>{card.state === "confirmed" || card.state === "alternate" ? "Future points preserved" : "Future points still alive"}</dt><dd className="font-bold tabular-nums">{card.futureKept}</dd></div> : null}
                           {card.futureLost > 0 ? <div className="flex justify-between gap-2"><dt>Future points lost</dt><dd className={`font-bold tabular-nums ${card.state !== "alternate" ? "text-amber-800" : ""}`}>{card.futureLost}</dd></div> : null}
                         </dl> : null}
+                      {competition?.cards[card.teamId] ? <p className="mt-2 border-t border-slate-200 pt-2 text-xs font-semibold">{competition.cards[card.teamId]}</p> : null}
                     </article>;
                   })}
+                </section> : null}
+                {competition && !narrative.story?.championship ? <section aria-label="Group outlook" className="border-t border-slate-200 pt-3">
+                  <p className="font-bold text-slate-950">{competition.current}</p>
+                  <p className="text-xs text-slate-600">Possible finish on points {competition.range}. {competition.tiebreaker}</p>
+                  {competition.examplePath ? <p className="mt-1 text-xs text-slate-600">Example winners for first on points {competition.examplePath}.</p> : null}
+                  {competition.historical ? <p className="text-xs text-slate-500">The alternate outcome uses only the results that set this matchup.</p> : null}
                 </section> : null}
                 {narrative.story?.championship ? <section aria-label="Championship recap" className="rounded-xl border border-sky-200 bg-sky-50 p-4">
                   <p className="text-xs font-black uppercase tracking-widest text-sky-700">National champions</p>

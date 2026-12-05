@@ -74,3 +74,50 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
     }
   } finally { await browser.close(); }
 });
+
+test('exact simulator stories stay conditional through provider final and rerank after score corrections', {
+  skip: !(process.env.FOOTBALL_BROWSER_MODULE && process.env.BRACKET_DEV_BROWSER_URL) && 'Set Playwright module and local Dev URL',
+}, async () => {
+  const { chromium } = require(process.env.FOOTBALL_BROWSER_MODULE);
+  const browser = await chromium.launch();
+  try {
+    for (const width of [390, 1024]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const requests = [];
+      await page.route('**/api/**', route => {
+        requests.push(route.request().url());
+        return route.fulfill({ status: 403, body: '{}' });
+      });
+      await page.goto(`${process.env.BRACKET_DEV_BROWSER_URL}/dev/cfp-simulation`);
+      const scenario = page.getByRole('combobox', { name: 'Simulation scenario', exact: true });
+      const gameState = page.getByRole('combobox', { name: 'Simulation game state', exact: true });
+      const lock = page.getByRole('combobox', { name: 'Simulation contest lock', exact: true });
+      const outlook = page.getByRole('region', { name: 'Group outlook' });
+      await scenario.selectOption('exact-rival');
+      const headline = page.getByRole('heading', { name: 'A River Rebels win would eliminate Alex.', exact: true });
+      await headline.waitFor();
+      await gameState.selectOption('provider_final');
+      await page.getByLabel('CFP matchup').getByText('Final · Updating brackets', { exact: true }).waitFor();
+      await headline.waitFor();
+      await lock.selectOption('before');
+      await page.getByText('Other brackets will be available once the contest locks.', { exact: true }).waitFor();
+      assert.equal(await outlook.count(), 0);
+      assert.equal(await headline.count(), 0);
+      await scenario.selectOption('exact-champion-alive');
+      await page.getByRole('heading', { name: /championship pick is gone, but first place is still possible/ }).waitFor();
+      await scenario.selectOption('exact-tiebreak');
+      await outlook.getByText(/combined championship score can decide a tie/).waitFor();
+      await scenario.selectOption('exact-correction');
+      const recap = page.getByRole('region', { name: 'Confirmed contest recap' });
+      await recap.getByText(/You finished #1 with/).waitFor();
+      await page.getByRole('combobox', { name: 'Official combined championship score', exact: true }).selectOption('56');
+      await recap.getByText(/Jordan finished first/).waitFor();
+      await recap.getByText(/You finished tied #2 with/).waitFor();
+      assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
+      assert.deepEqual(requests, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
