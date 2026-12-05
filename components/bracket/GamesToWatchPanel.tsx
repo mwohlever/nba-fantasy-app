@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { WatchGame } from "@/lib/bracket/gamesToWatch";
 
-export const watchSubjectKey = (subject: ImplicationSubject) => `${subject.entrantId}:${subject.bracketNumber}`;
+export const watchSubjectKey = (subject: Pick<ImplicationSubject, "entrantId" | "bracketNumber">) => `${subject.entrantId}:${subject.bracketNumber}`;
 
 function kickoffLabel(game: WatchGame) {
   if (game.status === "live") return "Live";

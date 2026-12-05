@@ -6,17 +6,33 @@ import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import { watchGameHref, type GamesToWatchResponse } from "@/lib/bracket/gamesToWatch";
 import GamesToWatchPanel, { watchSubjectKey } from "./GamesToWatchPanel";
 
-export default function BracketGamesToWatch({ contestId, groupId }: { contestId: string; groupId: string }) {
-  const { groupContext, isSwitchingGroup } = useGroupContext();
-  if (isSwitchingGroup || groupContext?.group.id !== groupId) return null;
-  return <ContestGamesToWatch key={JSON.stringify([contestId, groupId, groupContext.membership?.id])} contestId={contestId} groupId={groupId} />;
+type Selection = Pick<ImplicationSubject, "entrantId" | "bracketNumber">;
+
+function savedSelection(key: string): Selection | null {
+  try {
+    const selection = JSON.parse(window.sessionStorage.getItem(key) ?? "null") as Selection | null;
+    return selection && typeof selection.entrantId === "string" && Number.isSafeInteger(selection.bracketNumber) &&
+      selection.bracketNumber > 0 ? selection : null;
+  } catch {
+    return null;
+  }
 }
 
-function ContestGamesToWatch({ contestId, groupId }: { contestId: string; groupId: string }) {
-  const [selection, setSelection] = useState<ImplicationSubject | null>(null);
+export default function BracketGamesToWatch({ contestId, groupId, onSelect }: {
+  contestId: string; groupId: string; onSelect?: (subject: ImplicationSubject) => void;
+}) {
+  const { groupContext, isSwitchingGroup } = useGroupContext();
+  if (isSwitchingGroup || groupContext?.group.id !== groupId) return null;
+  const storageKey = `bracket-watch:${JSON.stringify([contestId, groupId, groupContext.membership?.id])}`;
+  return <ContestGamesToWatch key={storageKey} contestId={contestId} groupId={groupId} storageKey={storageKey} onSelect={onSelect} />;
+}
+
+function ContestGamesToWatch({ contestId, groupId, storageKey, onSelect }: {
+  contestId: string; groupId: string; storageKey: string; onSelect?: (subject: ImplicationSubject) => void;
+}) {
+  const [selection, setSelection] = useState<Selection | null>(() => savedSelection(storageKey));
   const selectionKey = selection ? watchSubjectKey(selection) : "";
   const [loaded, setLoaded] = useState<{ key: string; data: GamesToWatchResponse } | null>(null);
-  const [error, setError] = useState("");
   const data = loaded?.key === selectionKey ? loaded.data : null;
 
   useEffect(() => {
@@ -39,6 +55,7 @@ function ContestGamesToWatch({ contestId, groupId }: { contestId: string; groupI
         if (controller.signal.aborted) return;
         if (response.status === 404 && selection) {
           setLoaded(null);
+          try { window.sessionStorage.removeItem(storageKey); } catch { /* Browser storage is optional. */ }
           setSelection(null);
           return;
         }
@@ -48,12 +65,10 @@ function ContestGamesToWatch({ contestId, groupId }: { contestId: string; groupI
         if (result.contestId !== contestId || result.groupId !== groupId ||
             selectionKey && (!result.subject || watchSubjectKey(result.subject) !== selectionKey)) throw new Error();
         setLoaded({ key: selectionKey, data: result });
-        setError("");
         if (result.games.some((game) => game.status !== "scheduled")) delay = 20_000;
       } catch {
         if (!controller.signal.aborted) {
           setLoaded(null);
-          setError("Games to Watch is temporarily unavailable.");
         }
       } finally {
         inFlight = false;
@@ -68,13 +83,18 @@ function ContestGamesToWatch({ contestId, groupId }: { contestId: string; groupI
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", refreshVisible);
     };
-  }, [contestId, groupId, selection, selectionKey]);
+  }, [contestId, groupId, selection, selectionKey, storageKey]);
 
-  const message = error || (!data ? "Loading recommendations…"
-    : data.readiness === "snapshot_pending" ? "Recommendations will update when your bracket is locked."
-      : !data.subject ? "Make picks in your bracket to see recommendations."
-        : data.games.length ? "" : "No upcoming games stand out for this bracket right now.");
-  return <GamesToWatchPanel games={data?.games ?? []} subjects={data?.subjects ?? loaded?.data.subjects ?? []}
-    selected={data?.subject ?? selection} onSelect={setSelection}
-    href={data?.subject ? (gameId) => watchGameHref(contestId, gameId, data.subject!) : undefined} message={message} />;
+  // Retain the picker while a newly selected bracket is loading. A completed empty response hides the section.
+  if (!data?.games.length && (data || !loaded?.data.games.length)) return null;
+  const subjects = data?.subjects ?? loaded?.data.subjects ?? [];
+  return <GamesToWatchPanel games={data?.games ?? []} subjects={subjects}
+    selected={data?.subject ?? subjects.find((subject) => watchSubjectKey(subject) === selectionKey) ?? null}
+    onSelect={(subject) => {
+      const next = { entrantId: subject.entrantId, bracketNumber: subject.bracketNumber };
+      setSelection(next);
+      try { window.sessionStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Browser storage is optional. */ }
+      onSelect?.(subject);
+    }}
+    href={data?.subject ? (gameId) => watchGameHref(contestId, gameId, data.subject!) : undefined} />;
 }

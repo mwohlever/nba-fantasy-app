@@ -21,7 +21,7 @@ const schedule = (selected) => [1, 2, 3, 4].map(id => ({
   headline: `${selected.label} Game ${id}`, explanation: 'A win keeps the bracket in contention.',
 }));
 
-test('Bracket home shows the top three, preserves selection in links, and discards stale responses', {
+test('Home and Live Scores share the watch selection, hide empty lists, and discard stale responses', {
   skip: !enabled && 'Set Playwright module and Dev URL', timeout: 120000,
 }, async () => {
   const browser = await require(modulePath).chromium.launch();
@@ -29,6 +29,7 @@ test('Bracket home shows the top three, preserves selection in links, and discar
     for (const width of [390, 1024]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(15000);
+      let empty = false;
       let releaseManaged;
       const managed = new Promise((resolve) => { releaseManaged = resolve; });
       let recordManaged;
@@ -41,12 +42,23 @@ test('Bracket home shows the top three, preserves selection in links, and discar
           detail: { group: context.group, contest: { status: 'open', maxBracketsPerEntrant: 2 }, competition: { id: 1, name: 'CFP Fixture', season: 2026, formatKey: 'cfp' } },
           rounds: [], participation: [], standings: [], personalSummary: { totalBrackets: 0, completeBrackets: 0 }, picksVisible: false, poolVisibility: 'pre_lock',
         };
+        if (url.pathname.endsWith('/live')) body = {
+          group: context.group, contest: { id: 'fixture-watch', status: 'open' },
+          competition: { id: 1, name: 'CFP Fixture', season: 2026, formatKey: 'cfp' },
+          provider: { availability: 'available' },
+          rounds: [{ key: 'first_round', label: 'First Round', order: 1 }],
+          games: [{
+            bracketGameId: 1, gameKey: 'r1-1', gameOrder: 1, roundKey: 'first_round', officialStatus: 'scheduled',
+            participants: { a: { status: 'unresolved' }, b: { status: 'unresolved' } },
+            provider: { mappingState: 'unmapped' },
+          }],
+        };
         if (url.searchParams.get('watch') === '1') {
           const entrantId = url.searchParams.get('entrantId');
           const number = Number(url.searchParams.get('bracketNumber'));
           const selected = subjects.find(row => row.entrantId === entrantId && row.bracketNumber === number) ?? subjects[0];
           if (entrantId === 'managed') { recordManaged(); await managed; }
-          body = { contestId: 'fixture-watch', groupId: context.group.id, subject: selected, subjects, readiness: 'available', poolState: 'available', games: schedule(selected) };
+          body = { contestId: 'fixture-watch', groupId: context.group.id, subject: selected, subjects, readiness: 'available', poolState: 'available', games: empty ? [] : schedule(selected) };
         }
         await route.fulfill({ json: body }).catch(() => {});
       });
@@ -68,6 +80,25 @@ test('Bracket home shows the top three, preserves selection in links, and discar
       assert.match(await watch.getByRole('link').first().getAttribute('href'), /tab=implications&entrantId=self&bracket=2/);
       assert.equal(await watch.getByText('Nico · Bracket 1 Game 1').count(), 0);
       assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
+      await page.goto(`${base}/bracket-challenge/fixture-watch/live`);
+      await watch.getByText('My second bracket Game 1').waitFor();
+      assert.ok((await watch.boundingBox()).y < (await page.getByRole('heading', { name: 'First Round', exact: true }).boundingBox()).y);
+      await watch.getByRole('link').first().click();
+      await page.getByRole('button', { name: 'Back to games' }).waitFor();
+      assert.equal(await watch.count(), 0);
+      await page.getByRole('button', { name: 'Back to games' }).click();
+      await watch.getByText('My second bracket Game 1').waitFor();
+      await watch.getByRole('combobox', { name: 'Recommendations for' }).selectOption('self:1');
+      await watch.getByText('My bracket Game 1').waitFor();
+      await page.goto(`${base}/bracket-challenge/fixture-watch`);
+      await watch.getByText('My bracket Game 1').waitFor();
+      empty = true;
+      for (const path of ['', '/live']) {
+        const response = page.waitForResponse((res) => res.url().includes('watch=1') && res.ok());
+        await page.goto(`${base}/bracket-challenge/fixture-watch${path}`);
+        await response;
+        assert.equal(await watch.count(), 0);
+      }
       await page.close();
     }
   } finally { await browser.close(); }

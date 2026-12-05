@@ -9,6 +9,7 @@ import BracketLiveScoreCard, {
   type BracketLiveScoreCardGame,
 } from "@/components/bracket/BracketLiveScoreCard";
 import BracketGameCenterDevHarness, { developmentGame } from "@/components/bracket/BracketGameCenterDevHarness";
+import BracketGamesToWatch from "@/components/bracket/BracketGamesToWatch";
 import BracketGameCenter from "@/components/bracket/BracketGameCenter";
 import { bracketLiveSearch, parseBracketLiveState } from "@/lib/bracket/liveState";
 
@@ -17,7 +18,7 @@ type LiveScoresResponse = {
   error?: string;
   group: { id: string; name: string; slug: string };
   contest: { id: string; status: string; lockAt: string | null };
-  competition: { id: number; season: number; name: string; status: string };
+  competition: { id: number; season: number; name: string; status: string; formatKey: string };
   provider: { availability: "available" | "unavailable" };
   rounds: Array<{ key: string; label: string; order: number }>;
   games: Array<BracketLiveScoreCardGame & {
@@ -151,6 +152,8 @@ function BracketChallengeLivePage() {
           <button type="button" aria-label="Back to games" onClick={backToGames} className="text-xs font-bold text-sky-700">← Back to games</button>
           <p role="alert" className="mt-3 text-sm">This game is unavailable in this CFP contest. Return to games and choose a matchup.</p>
         </section> : <>
+        {data.competition.formatKey === "cfp" && data.contest.status !== "setup" ?
+          <BracketGamesToWatch contestId={contestId} groupId={data.group.id} onSelect={selectSubject} /> : null}
         <BracketGameCenterDevHarness onOpen={(game) => navigate({ devEventId: game.espnEventId, gameId: null, tab: state.tab })} />
 
         {rounds.length ? <section className="space-y-7">
