@@ -1,4 +1,5 @@
 import "server-only";
+import { officialBracketGameScore } from "./ranking";
 
 import type { AppUser } from "@/lib/auth";
 import {
@@ -39,6 +40,8 @@ export type BracketLiveScoresGame = {
   regionKey: string | null;
   scheduledAt: string | null;
   officialStatus: string;
+  officialScore?: ReturnType<typeof officialBracketGameScore>;
+  site?: string | null;
   providerEventId: string | null;
   participants: {
     a: BracketLiveScoresParticipant;
@@ -211,6 +214,8 @@ export function buildBracketLiveScoresModel(input: {
       regionKey: game.regionKey,
       scheduledAt: game.scheduledAt,
       officialStatus: game.status,
+      officialScore: officialBracketGameScore(game),
+      site: typeof game.metadata?.site === "string" ? game.metadata.site : null,
       providerEventId: game.providerEventId,
       participants: {
         a: participant(resolved.teamIds[0], sourceAGame, teamByProviderId),

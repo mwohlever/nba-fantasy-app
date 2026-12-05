@@ -25,6 +25,7 @@ Module._load = function load(request, parent, isMain) {
 };
 const { isValidBracketGameCenterEvent } = require("../lib/bracket/gameCenter.server.ts");
 Module._load = originalLoad;
+const { bracketMatchupFacts } = require("../lib/bracket/gameCenter.ts");
 
 function liveScores(games) {
   return { games };
@@ -68,16 +69,19 @@ test("development harness is explicitly non-production, authenticated through th
   }
 });
 
-test("Bracket wrapper and valid score cards reuse shared GameCenterModal without copying Game Center UI", () => {
-  const wrapper = fs.readFileSync(path.join(root, "components/bracket/BracketGameCenterModal.tsx"), "utf8");
+test("Bracket wrapper and valid score cards reuse the shared inline football Game Center", () => {
+  const wrapper = fs.readFileSync(path.join(root, "components/bracket/BracketGameCenter.tsx"), "utf8");
   const card = fs.readFileSync(path.join(root, "components/bracket/BracketLiveScoreCard.tsx"), "utf8");
   const page = fs.readFileSync(path.join(root, "app/bracket-challenge/[contestId]/live/page.tsx"), "utf8");
-  assert.match(wrapper, /GameCenterModal/);
+  assert.match(wrapper, /FootballGameCenter/);
+  assert.match(wrapper, /presentation="inline"/);
+  assert.doesNotMatch(wrapper, /fixed inset-0|aria-modal|role="dialog"/);
   assert.match(wrapper, /detailQuery=\{developmentHarness \? "devGameCenter=1" : undefined\}/);
   assert.match(card, /game\.provider\.mappingState === "valid"/);
   assert.match(card, /onOpenGameCenter/);
   assert.match(card, /onClick=/);
-  assert.match(page, /BracketGameCenterModal/);
+  assert.match(page, /BracketGameCenter/);
+  assert.doesNotMatch(page, /<select|implications-bracket/);
   assert.match(page, /BracketGameCenterDevHarness/);
   assert.doesNotMatch(wrapper, /FootballPlayByPlay|FootballPlayField|scoringPlays|boxscore/);
 });
@@ -89,4 +93,17 @@ test("shared Game Center polling and mobile replay structure remain untouched", 
   assert.match(modal, /FootballPlayByPlay/);
   assert.match(plays, /sticky top-0/);
   assert.match(plays, /FootballPlayField compact/);
+});
+
+test("unbound matchups retain official scores and associate them with the correct team", () => {
+  const participant = (providerTeamId) => ({ status: "resolved", team: { providerTeamId, displayName: providerTeamId } });
+  const matchup = {
+    officialStatus: "final",
+    scheduledAt: "2027-01-20T00:00:00Z",
+    participants: { a: participant("home"), b: participant("away") },
+    officialScore: { homeTeamId: "home", awayTeamId: "away", homeScore: 34, awayScore: 26 },
+  };
+  const facts = bracketMatchupFacts(matchup, null);
+  assert.equal(facts.status, "Final · Official result");
+  assert.deepEqual(facts.participants.map(({ name, score }) => [name, score]), [["home", 34], ["away", 26]]);
 });

@@ -15,10 +15,8 @@ export function isBracketScore(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-export function officialChampionshipTotal(games: ChampionshipGame[]): number | null {
-  const championships = games.filter((game) => game.roundKey === "championship");
-  const game = championships[0];
-  if (championships.length !== 1 || game.status !== "final" || !game.winnerTeamId) return null;
+export function officialBracketGameScore(game: Omit<ChampionshipGame, "roundKey">) {
+  if (game.status !== "final" || !game.winnerTeamId) return null;
   const official = game.metadata?.bracket_official_result;
   if (!official || typeof official !== "object") return null;
   const { home_score, away_score, home_team_id, away_team_id, completed } = official as Record<string, unknown>;
@@ -28,7 +26,13 @@ export function officialChampionshipTotal(games: ChampionshipGame[]): number | n
       home_team_id === away_team_id || game.winnerTeamId !== (home_score > away_score ? home_team_id : away_team_id)) {
     return null;
   }
-  return home_score + away_score;
+  return { homeTeamId: home_team_id, awayTeamId: away_team_id, homeScore: home_score, awayScore: away_score };
+}
+
+export function officialChampionshipTotal(games: ChampionshipGame[]): number | null {
+  const championships = games.filter((game) => game.roundKey === "championship");
+  const score = championships.length === 1 ? officialBracketGameScore(championships[0]) : null;
+  return score ? score.homeScore + score.awayScore : null;
 }
 
 /** Stable display order within shared ranks, with standard competition ranking. */
