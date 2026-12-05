@@ -37,6 +37,11 @@ export function shouldFreezeBracketEntry(
   );
 }
 
+export function canAddManagedBracketEntrant(lock: BracketLockState, now = new Date()) {
+  return (lock.contestStatus === "setup" || lock.contestStatus === "open") &&
+    !shouldFreezeBracketEntry(lock, now);
+}
+
 export function canEditBracketGame(input: {
   contest: BracketLockState;
   gameLockAt: string | null;

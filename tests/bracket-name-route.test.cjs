@@ -24,10 +24,17 @@ let entrant;
 let savedName;
 let updates;
 let picks;
+let createdEntrants;
 
 const db = {
   from(table) {
     if (table === "bracket_entrants") return {
+      insert(row) {
+        createdEntrants.push(row);
+        return { select: () => ({
+          single: async () => ({ data: { id: "new-entrant", ...row }, error: null }),
+        }) };
+      },
       select() {
         const filters = {};
         const chain = {
@@ -72,7 +79,7 @@ Module._load = function (request, parent, isMain) {
   if (request === "@/lib/supabaseAdmin") return { supabaseAdmin: db };
   return originalLoad.call(this, request, parent, isMain);
 };
-const { PATCH } = require("../app/api/bracket-challenge/contests/[contestId]/master-bracket/route.ts");
+const { PATCH, POST } = require("../app/api/bracket-challenge/contests/[contestId]/master-bracket/route.ts");
 Module._load = originalLoad;
 
 function setup(kind) {
@@ -83,6 +90,7 @@ function setup(kind) {
     managing_user_id: kind === "managed" ? "user" : null };
   savedName = null;
   updates = 0;
+  createdEntrants = [];
   picks = { semifinal: "team-a" };
 }
 
@@ -123,4 +131,34 @@ test("Group contest authorization runs before the rename update", async () => {
   const result = await rename("Outside group");
   assert.equal(result.status, 404);
   assert.equal(updates, 0);
+});
+
+function addEntrant() {
+  return POST(new Request("http://localhost/api/bracket-challenge/contests/contest/master-bracket", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "createManagedEntrant", displayName: "  New player  " }),
+  }), { params: Promise.resolve({ contestId: "contest" }) });
+}
+
+test("setup and open contests allow creating a managed entrant without admitting a bracket", async () => {
+  for (const status of ["setup", "open"]) {
+    setup("account");
+    Object.assign(challenge.contest, { status, lockAt: null, managedEntrantsAllowed: true });
+    const response = await addEntrant();
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).entrant, { id: "new-entrant", kind: "managed", displayName: "New player" });
+    assert.equal(createdEntrants.length, 1);
+    assert.equal(createdEntrants[0].managing_user_id, "user");
+  }
+});
+
+test("setup cannot add entrants after the deadline, when disabled, or without contest access", async () => {
+  setup("account");
+  Object.assign(challenge.contest, { status: "setup", lockAt: "2000-01-01T00:00:00Z", managedEntrantsAllowed: true });
+  assert.equal((await addEntrant()).status, 400);
+  Object.assign(challenge.contest, { lockAt: null, managedEntrantsAllowed: false });
+  assert.equal((await addEntrant()).status, 400);
+  challenge = null;
+  assert.equal((await addEntrant()).status, 404);
+  assert.deepEqual(createdEntrants, []);
 });

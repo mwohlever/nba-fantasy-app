@@ -13,7 +13,7 @@ import BracketMakePicks from "@/components/bracket/BracketMakePicks";
 import BracketTopologyPreview from "@/components/bracket/BracketTopologyPreview";
 import EditNameButton from "@/components/ui/EditNameButton";
 import TextEntryDialog from "@/components/ui/TextEntryDialog";
-import { canEditBracketGame } from "@/lib/bracket/lifecycle";
+import { canAddManagedBracketEntrant, canEditBracketGame } from "@/lib/bracket/lifecycle";
 import { usesChampionshipTiebreaker } from "@/lib/bracket/ranking";
 import { bracketDisplayLabel } from "@/lib/bracket/names";
 
@@ -447,6 +447,8 @@ function BracketEditor({ contestId }: { contestId: string }) {
   const viewingFrozenEntry = Boolean(entryIdFromUrl);
   const savingSelection = Boolean(savingGameKey || savingTiebreaker);
   const editable = !loading && !viewingFrozenEntry && Boolean(masterBracketId) && contest?.status === "open" && !contestLocked;
+  const canAddEntrant = contest?.managedEntrantsAllowed && !loading && !viewingFrozenEntry && !entryFrozen && !savingSelection &&
+    canAddManagedBracketEntrant({ contestStatus: contest.status, contestLockAt: contest.lockAt }, new Date(clock));
   const editableGameKeys = new Set(viewingFrozenEntry ? [] : games.filter((game) => contest && canEditBracketGame({ contest: { contestStatus: contest.status, contestLockAt: contest.lockAt }, gameLockAt: game.lockAt, gameStatus: game.status, now: new Date(clock) })).map((game) => game.gameKey));
   const completedPicks =
     games.filter((game) =>
@@ -529,7 +531,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
                         </select> : <span className="min-w-0 truncate text-xs font-bold text-slate-200">{bracketDisplayLabel(loadedBracketNumber, bracketName)}</span>}
                         {masterBracketId && canRename ? <EditNameButton label={bracketDisplayLabel(loadedBracketNumber, bracketName)} onClick={() => setNameDialog("rename")} /> : null}
                       </span>
-                      {contest.managedEntrantsAllowed && editable && !savingSelection ? <button type="button" onClick={() => setNameDialog("entrant")} className="rounded-lg border border-blue-400/50 px-2 py-1.5 text-xs font-black text-blue-200">Add entrant</button> : null}
+                      {canAddEntrant ? <button type="button" onClick={() => setNameDialog("entrant")} className="rounded-lg border border-blue-400/50 px-2 py-1.5 text-xs font-black text-blue-200">Add entrant</button> : null}
                     </div>
                   </div>
 
@@ -687,7 +689,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
           key="create-managed-entrant"
           title="Add entrant"
           label="Entrant name"
-          description="Create a bracket for someone you manage."
+          description={contest?.status === "setup" ? "Add someone you manage now. You can make their picks once the contest opens." : "Create a bracket for someone you manage."}
           submitLabel="Add entrant"
           emptyError="Enter an entrant name."
           onSubmit={handleAddManagedEntrant}

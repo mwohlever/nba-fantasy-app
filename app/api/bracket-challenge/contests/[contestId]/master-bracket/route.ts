@@ -12,7 +12,7 @@ import {
   renameMasterBracket,
   saveBracketContestSelection,
 } from "@/lib/bracket/masterBracket.server";
-import { shouldFreezeBracketEntry } from "@/lib/bracket/lifecycle";
+import { canAddManagedBracketEntrant, shouldFreezeBracketEntry } from "@/lib/bracket/lifecycle";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -261,7 +261,7 @@ export async function POST(request: Request, context: { params: Promise<{ contes
     const body = await request.json();
     if (body?.action !== "createManagedEntrant") return NextResponse.json({ success: false, error: "Unsupported action." }, { status: 400 });
     if (!resolved.challenge.contest.managedEntrantsAllowed) return NextResponse.json({ success: false, error: "Managed entrants are not allowed in this contest." }, { status: 400 });
-    if (resolved.challenge.contest.status !== "open" || shouldFreezeBracketEntry({ contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt })) return NextResponse.json({ success: false, error: "This contest is not accepting entrants." }, { status: 400 });
+    if (!canAddManagedBracketEntrant({ contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt })) return NextResponse.json({ success: false, error: "This contest is not accepting entrants." }, { status: 400 });
     const entrant = await createManagedEntrant(resolved.user, typeof body?.displayName === "string" ? body.displayName : "");
     return NextResponse.json({ success: true, entrant }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
