@@ -158,8 +158,10 @@ export default function LiveScoreCard({
   onClick,
   favoriteTeamIds,
   onToggleFavorite,
+  statusLabel,
 }: {
   game: LiveScoreGame;
+  statusLabel?: string;
   onClick?: () => void;
   favoriteTeamIds?: Set<string>;
   onToggleFavorite?: (teamId: string) => void;
@@ -167,7 +169,7 @@ export default function LiveScoreCard({
   const started = game.status !== "pre";
   const line = bettingLine(game);
 
-  const status =
+  const status = statusLabel ?? (
     game.status === "pre"
       ? new Date(game.kickoffAt).toLocaleTimeString([], {
           hour: "numeric",
@@ -175,7 +177,7 @@ export default function LiveScoreCard({
         })
       : game.status === "post"
         ? "Final"
-        : game.statusDetail || "Live";
+        : game.statusDetail || "Live");
 
   return (
     <article

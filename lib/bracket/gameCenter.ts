@@ -16,12 +16,18 @@ export function unboundBracketGame(matchup?: BracketGameCenterMatchup): LiveScor
     completed: matchup?.officialStatus === "final", winnerTeamId: null, odds: null, statusDetail: null };
 }
 
+export function bracketGameStatus(officialStatus?: string, providerStatus?: string) {
+  if (officialStatus === "final") return "Final";
+  if (providerStatus === "post") return "Final · Updating brackets";
+  if (providerStatus === "in" || officialStatus === "in_progress") return "Live";
+  return "Scheduled";
+}
+
 export function bracketMatchupFacts(matchup: BracketGameCenterMatchup | undefined, game: LiveScoreGame | null, detail?: FootballGameDetail | null) {
   const competition = detail?.header?.competitions?.[0];
   const providerState = competition?.status?.type?.state ?? game?.status;
   const official = matchup?.officialStatus === "final";
-  const status = official ? "Final · Official result" : providerState === "post" ? "Final · Awaiting official result"
-    : providerState === "in" || matchup?.officialStatus === "in_progress" ? `Live${competition?.status?.type?.shortDetail ? ` · ${competition.status.type.shortDetail}` : game?.statusDetail ? ` · ${game.statusDetail}` : ""}` : "Scheduled";
+  const status = bracketGameStatus(matchup?.officialStatus, providerState);
   const scheduledAt = matchup?.scheduledAt ?? (game?.kickoffAt || null);
   const participants = (["a", "b"] as const).map((side, index) => {
     const actual = matchup?.participants[side];

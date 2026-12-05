@@ -131,7 +131,7 @@ test('simulation pregame/live/provider-final never advances an official winner; 
     assert.equal(response.analysis.officialWinner, null);
   }
   const provider = sim.simulationMatchup(state, 'r1-1');
-  assert.match(bracketMatchupFacts(provider.matchup, provider.provider).status, /Awaiting official result/);
+  assert.match(bracketMatchupFacts(provider.matchup, provider.provider).status, /Updating brackets/);
   state = sim.transitionSimulation(state, 'r1-1', 'official_final', team(9));
   assert.equal(state.results['r1-1'], team(9));
   assert.equal(sim.simulationResponse(state, 'r1-1', { entryId: 2 }).analysis.outcomes.filter(row => row.confirmed).length, 1);

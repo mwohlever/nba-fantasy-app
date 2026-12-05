@@ -104,6 +104,6 @@ test("unbound matchups retain official scores and associate them with the correc
     officialScore: { homeTeamId: "home", awayTeamId: "away", homeScore: 34, awayScore: 26 },
   };
   const facts = bracketMatchupFacts(matchup, null);
-  assert.equal(facts.status, "Final · Official result");
+  assert.equal(facts.status, "Final");
   assert.deepEqual(facts.participants.map(({ name, score }) => [name, score]), [["home", 34], ["away", 26]]);
 });

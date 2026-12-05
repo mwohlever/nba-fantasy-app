@@ -42,13 +42,13 @@ test('independent simulated contest lock controls privacy across pregame/live/pr
       await page.getByText('Jordan has River Rebels winning the whole thing.', { exact: true }).count();
       await lock.selectOption('after');
       await state.selectOption('provider_final');
-      await page.locator('[data-story-kind]').getByText('Awaiting official result', { exact: true }).waitFor();
+      await page.locator('[data-story-kind]').getByText('Updating brackets', { exact: true }).waitFor();
       assert.equal(await lock.inputValue(), 'after');
       assert.doesNotMatch(await page.locator('[data-story-kind]').innerText(), /Jordan earned|championship pick is out/);
       await page.getByRole('combobox', { name: 'Simulation winner', exact: true }).selectOption('sim-team-9');
       await state.selectOption('official_final');
       await heading.filter({ hasText: 'Lake Lions won. Jordan’s championship pick is out.' }).waitFor();
-      assert.match(await page.locator('[data-outcome-state=confirmed]').innerText(), /Later potential lost\s+140/);
+      assert.match(await page.locator('[data-outcome-state=confirmed]').innerText(), /Future points lost\s+140/);
       assert.equal(await lock.inputValue(), 'after');
       // Artificial before-lock + official result is a privacy test, not a production lifecycle claim.
       await lock.selectOption('before');

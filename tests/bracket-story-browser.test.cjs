@@ -57,12 +57,12 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
       await headline.filter({ hasText: 'Jordan’s championship pick is in trouble.' }).waitFor();
       assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the lead holds, a River Rebels loss would end that pick/);
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('provider_final');
-      await header.getByText('Awaiting official result', { exact: true }).waitFor();
+      await header.getByText('Updating brackets', { exact: true }).waitFor();
       assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the result is confirmed, a River Rebels loss would end that pick/);
       assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /Jordan earned|lost 140 possible/);
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('official_final');
       await headline.filter({ hasText: 'Lake Lions won. Jordan’s championship pick is out.' }).waitFor();
-      assert.match(await page.locator('[data-outcome-state=confirmed]').innerText(), /Later potential lost\s+140/);
+      assert.match(await page.locator('[data-outcome-state=confirmed]').innerText(), /Future points lost\s+140/);
       assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /140 points are still available|If Lake Lions wins/);
       await page.screenshot({ path: `/tmp/bracket-phase1d-aftermath-${width}.png`, fullPage: true });
       await scenario.selectOption('complete');

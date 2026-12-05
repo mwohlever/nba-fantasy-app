@@ -2,6 +2,8 @@ import LiveScoreCard, {
   type LiveScoreGame,
 } from "@/components/live-scores/LiveScoreCard";
 
+import { bracketGameStatus } from "@/lib/bracket/gameCenter";
+
 export type BracketLiveParticipant = {
   status: "resolved" | "unresolved";
   team?: {
@@ -32,6 +34,7 @@ export type BracketLiveScoreCardGame = {
 };
 
 function scheduledLabel(scheduledAt: string | null, officialStatus: string) {
+  if (officialStatus === "final" || officialStatus === "in_progress") return bracketGameStatus(officialStatus);
   if (scheduledAt) {
     return new Date(scheduledAt).toLocaleString([], {
       weekday: "short",
@@ -42,9 +45,7 @@ function scheduledLabel(scheduledAt: string | null, officialStatus: string) {
     });
   }
 
-  if (officialStatus === "final") return "Final";
-  if (officialStatus === "in_progress") return "In progress";
-  return "Time TBD";
+  return "Scheduled";
 }
 
 function ParticipantRow({ participant }: { participant: BracketLiveParticipant }) {
@@ -83,6 +84,7 @@ export default function BracketLiveScoreCard({
         {seeds.length ? <p className="px-1 text-[10px] font-black uppercase tracking-[0.12em] text-blue-200">CFP seeds · {seeds.join(" vs ")}</p> : null}
         <LiveScoreCard
           game={game.provider.game}
+          statusLabel={game.provider.game.status === "pre" && game.officialStatus === "scheduled" ? undefined : bracketGameStatus(game.officialStatus, game.provider.game.status)}
           onClick={
             onOpenGameCenter
               ? () => onOpenGameCenter(game.provider.game!)

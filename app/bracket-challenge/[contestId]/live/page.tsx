@@ -80,7 +80,7 @@ function BracketChallengeLivePage() {
     setError("");
 
     try {
-      // The explicit authenticated POST is the only provider-to-official write boundary.
+      // This authenticated request can sync results between background runs.
       // A failed sync must not hide the read-only live scoreboard.
       await fetch(`/api/bracket-challenge/contests/${encodeURIComponent(contestId)}/sync-results`, {
         method: "POST", cache: "no-store", signal: controller.signal,

@@ -127,7 +127,7 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
             : !narrative ? <p className="text-slate-600">{selected.entrantName}’s locked picks are still being finalized. <button className="font-bold underline" onClick={refresh}>Refresh</button></p>
               : <>
                 <header data-story-kind={narrative.story?.significance.primary.kind}>
-                  <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-sky-700">{narrative.story?.phase === "official" ? "The aftermath" : narrative.story?.phase === "live" ? "As it stands" : narrative.story?.phase === "provider_final" ? "Awaiting official result" : "Why this game matters"}</p>
+                  <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-sky-700">{narrative.story?.phase === "official" ? "The aftermath" : narrative.story?.phase === "live" ? "As it stands" : narrative.story?.phase === "provider_final" ? "Updating brackets" : "Why this game matters"}</p>
                   <h2 className="text-xl font-black leading-snug text-slate-950">{narrative.story?.main.headline}</h2>
                   {narrative.story?.main.body ? <p className="mt-2">{narrative.story.main.body}</p> : null}
                   {selected.snapshotStatus === "draft" ? <p className="mt-1 text-xs text-slate-500">Private draft · current contest rules</p> : null}
@@ -137,9 +137,9 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                     const state = {
                       hypothetical: { label: "", tone: "border-slate-200 bg-slate-50", points: "Possible points this game" },
                       leading: { label: "Currently leading", tone: "border-sky-300 bg-sky-50", points: "Possible points this game" },
-                      pending: { label: "Reported winner", tone: "border-amber-300 bg-amber-50", points: "Points pending confirmation" },
-                      confirmed: { label: "Official result", tone: "border-emerald-300 bg-emerald-50", points: "Points earned this game" },
-                      alternate: { label: "What could have been", tone: "border-dashed border-slate-300 bg-white text-slate-500", points: "Points that would have been earned" },
+                      pending: { label: "Reported winner", tone: "border-amber-300 bg-amber-50", points: "Points pending" },
+                      confirmed: { label: "Final", tone: "border-emerald-300 bg-emerald-50", points: "Points earned this game" },
+                      alternate: { label: "What could have been", tone: "border-dashed border-slate-300 bg-white text-slate-500", points: "Would have earned" },
                     }[card.state];
                     return <article key={card.teamId} data-outcome-state={card.state} className={`rounded-xl border p-3 ${state.tone}`}>
                       <p className="min-h-4 text-[10px] font-bold uppercase tracking-wide">{state.label}</p>
@@ -148,10 +148,10 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                         <dt className="text-xs font-semibold">{state.points}</dt>
                         <dd className={`text-2xl font-black tabular-nums ${card.state === "confirmed" && card.points > 0 ? "text-emerald-800" : ""}`}>{card.points}</dd>
                       </dl>
-                      {narrative.cards.some((outcome) => outcome.futureKept > 0 || outcome.futureLost > 0) ?
-                        <dl aria-label={card.state === "confirmed" ? "Later scoring potential at the result" : "Later scoring potential"} className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs">
-                          <div className="flex justify-between gap-2"><dt>{card.state === "confirmed" ? "Later points kept possible at the result" : "Later points kept possible"}</dt><dd className="font-bold tabular-nums">{card.futureKept}</dd></div>
-                          <div className="flex justify-between gap-2"><dt>Later potential lost</dt><dd className={`font-bold tabular-nums ${card.futureLost > 0 && card.state !== "alternate" ? "text-amber-800" : ""}`}>{card.futureLost}</dd></div>
+                      {card.futureKept > 0 || card.futureLost > 0 ?
+                        <dl className="mt-2 min-h-10 space-y-1 border-t border-slate-200 pt-2 text-xs">
+                          {card.futureKept > 0 ? <div className="flex justify-between gap-2"><dt>{card.state === "confirmed" || card.state === "alternate" ? "Future points preserved" : "Future points still alive"}</dt><dd className="font-bold tabular-nums">{card.futureKept}</dd></div> : null}
+                          {card.futureLost > 0 ? <div className="flex justify-between gap-2"><dt>Future points lost</dt><dd className={`font-bold tabular-nums ${card.state !== "alternate" ? "text-amber-800" : ""}`}>{card.futureLost}</dd></div> : null}
                         </dl> : null}
                     </article>;
                   })}
@@ -165,7 +165,6 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                 {narrative.story?.supports.length ? <div className="space-y-3 border-l-2 border-sky-200 pl-3">{narrative.story.supports.map((line) => <div key={line.id}><p className="font-bold text-slate-950">{line.headline}</p>{line.body ? <p className="mt-1 text-xs">{line.body}</p> : null}</div>)}</div> : null}
                 {narrative.story?.recap.length ? <section aria-label="Confirmed contest recap" className="space-y-2 border-t border-slate-200 pt-3">{narrative.story.recap.map((line) => <p key={line}>{line}</p>)}</section> : null}
                 {narrative.privacy ? <p className="text-xs text-slate-500">{narrative.privacy}</p> : null}
-                <p className="text-[10px] text-slate-400">Official results checked {new Date(data.freshness.readAt).toLocaleTimeString()}.</p>
               </>}
   </div>;
 }
