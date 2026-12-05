@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import GamesToWatchPanel from "./GamesToWatchPanel";
 import BracketGameCenter from "./BracketGameCenter";
 import type { ImplicationsDataSource } from "./BracketGameImplications";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { BracketGameCenterTab } from "@/lib/bracket/liveState";
 import { correctSimulationChampionshipTotal, initialSimulationState, prepareSimulationMatchup, simulationMatchup, simulationResponse,
-  simulationStandings, simulationTopology, simulationTeams, transitionSimulation, simulationPresets, loadSimulationPreset, type SimulationPhase } from "@/lib/bracket/simulation";
+  simulationStandings, simulationWatch, simulationTopology, simulationTeams, transitionSimulation, simulationPresets, loadSimulationPreset, type SimulationPhase } from "@/lib/bracket/simulation";
 import { resolveBracketGame } from "@/lib/bracket/topology";
 
 const round = (key: string) => key.replaceAll("_", " ");
@@ -29,6 +30,7 @@ export default function BracketTournamentSimulation() {
     list: async () => simulationResponse(state, undefined, undefined, !contestLocked),
     analyze: async (selection, selectedGameId) => simulationResponse(state, selectedGameId, selection, !contestLocked),
   }), [state, contestLocked]);
+  const watch = useMemo(() => simulationWatch(state, entryId, !contestLocked), [state, entryId, contestLocked]);
   const isolatedSource = useMemo(() => ({ implications: source, detail: null }), [source]);
   const onSelectionChange = useCallback((subject: ImplicationSubject | null) => { if (subject?.entryId) setEntryId(subject.entryId); }, []);
   const changeState = (nextPhase: SimulationPhase, nextWinner?: string) => {
@@ -45,7 +47,7 @@ export default function BracketTournamentSimulation() {
           const preset = loadSimulationPreset(event.target.value, state.revision); setState(preset.state); setGameId(preset.gameId); setEntryId(preset.entryId);
           setContestLocked(preset.contestLocked); setTab("implications"); setShowGame(true); setError("");
         }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">{simulationPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
-        <p className="text-xs text-slate-300">{(state.preset === "standard" || state.preset?.startsWith("exact-")) ? "All entrants use 10 / 20 / 40 / 80 scoring." : "Some scenarios give Casey different frozen scoring to exercise snapshot handling."}</p>
+        <p className="text-xs text-slate-300">{(state.preset === "standard" || state.preset === "watch-upset" || state.preset?.startsWith("exact-")) ? "All entrants use 10 / 20 / 40 / 80 scoring." : "Some scenarios give Casey different frozen scoring to exercise snapshot handling."}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-xs font-bold">CFP game<select aria-label="Simulation game" value={gameId} onChange={(event) => { setGameId(event.target.value); setShowGame(true); setError(""); }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">
             {simulationTopology.games.map((game) => <option key={game.id} value={game.id}>{round(game.roundKey)} · Game {game.gameOrder}</option>)}
@@ -72,6 +74,9 @@ export default function BracketTournamentSimulation() {
         {!ready ? <p className="text-xs text-amber-200">Finalize the earlier games to establish the participants, or use the feeder-results button. Future matchups remain conditional until then.</p> : null}
         {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
       </section>
+      <GamesToWatchPanel games={watch.games} subjects={watch.subjects} selected={watch.subject} onSelect={onSelectionChange}
+        message={watch.games.length ? undefined : "No upcoming games stand out for this bracket right now."}
+        onOpen={(id) => { setGameId(id); setTab("implications"); setShowGame(true); }} />
       {showGame ? <BracketGameCenter contestId="cfp-simulation" gameId={gameId} game={data.provider} matchup={data.matchup}
         gameLabel={`${round(selected.roundKey)} · Game ${selected.gameOrder} · Simulation`} tab={tab} onTabChange={setTab}
         selection={{ entryId }} selectionRequested onSelectionChange={onSelectionChange} isolatedSource={isolatedSource}

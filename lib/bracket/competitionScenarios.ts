@@ -81,14 +81,14 @@ type ScenarioInput = {
   maxRemainingGames?: number;
 };
 
-function calculate(input: ScenarioInput) {
+function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
   const { topology, entries, results } = input;
   validateBracketResults(topology, results);
   const games = orderedBracketGames(topology);
   if (games.filter(({ id }) => !results[id]).length > (input.maxRemainingGames ?? 11)) return null;
-  const selected = games.findIndex(({ id }) => id === input.gameId);
+  const selected = games.flatMap(({ id }, index) => gameIds.includes(id) ? [index] : []);
   const subject = entries.findIndex(({ id }) => id === input.subjectId);
-  if (selected < 0 || subject < 0) return null;
+  if (!selected.length || subject < 0) return null;
 
   const indexes = new Map(games.map(({ id }, index) => [id, index]));
   const initial = games.map(({ id }) => results[id] ?? null);
@@ -117,7 +117,7 @@ function calculate(input: ScenarioInput) {
   const total = initial.every(Boolean) ? input.officialTotal ?? null : null;
   const cache = new Map<string, ReturnType<typeof firstPlacePossibilities>>();
   const overall = newSummary(entries);
-  const byWinner = new Map<string, ReturnType<typeof newSummary>>();
+  const byGame = new Map(selected.map((index) => [index, new Map<string, ReturnType<typeof newSummary>>() ]));
 
   function record(summary: ReturnType<typeof newSummary>, leaders: number[], final: ReturnType<typeof firstPlacePossibilities>) {
     summary.paths++;
@@ -166,14 +166,16 @@ function calculate(input: ScenarioInput) {
         final = firstPlacePossibilities(leaders, entries, total);
         cache.set(key, final);
       }
-      const teamId = winners[selected];
-      let branch = byWinner.get(teamId);
-      if (!branch) {
-        branch = newSummary(entries);
-        byWinner.set(teamId, branch);
-      }
       record(overall, leaders, final);
-      record(branch, leaders, final);
+      for (const [gameIndex, byWinner] of byGame) {
+        const teamId = winners[gameIndex];
+        let branch = byWinner.get(teamId);
+        if (!branch) {
+          branch = newSummary(entries);
+          byWinner.set(teamId, branch);
+        }
+        record(branch, leaders, final);
+      }
       return;
     }
     const teams = sources[index].map((source) => typeof source === "number" ? winners[source] : source);
@@ -203,7 +205,7 @@ function calculate(input: ScenarioInput) {
     };
   }
   const baseline = finish(overall);
-  const outcomes = [...byWinner].map(([teamId, summary]) => {
+  const outcomes = (byWinner: Map<string, ReturnType<typeof newSummary>>) => [...byWinner].map(([teamId, summary]) => {
     const outcome = finish(summary);
     return {
       ...outcome, teamId,
@@ -221,7 +223,7 @@ function calculate(input: ScenarioInput) {
       }),
     };
   });
-  return { overall: baseline, outcomes };
+  return new Map([...byGame].map(([index, byWinner]) => [games[index].id, { overall: baseline, outcomes: outcomes(byWinner) }]));
 }
 
 /** Returns both current results and a separate reconstruction for completed matchups.
@@ -229,7 +231,7 @@ function calculate(input: ScenarioInput) {
  * The result store does not retain reliable timing for unrelated or corrected finals. */
 export function analyzeCompetitionScenarios(input: ScenarioInput) {
   for (const entry of input.entries) validateBracketPicks(input.topology, entry.picks);
-  const current = calculate(input);
+  const current = calculate(input, [input.gameId])?.get(input.gameId);
   if (!current) return null;
   const pointLeaders = current.overall.entries.filter((entry) => entry.clinchedShareOnPoints);
   const awaitingChampionshipScore = current.overall.paths === 1 && input.officialTotal == null &&
@@ -246,7 +248,16 @@ export function analyzeCompetitionScenarios(input: ScenarioInput) {
     }
   }
   includeFeeders(input.gameId);
-  return { current: current.overall, comparison: calculate({ ...input, results: feeders, officialTotal: null }), historical: true, awaitingChampionshipScore };
+  return { current: current.overall, comparison: calculate({ ...input, results: feeders, officialTotal: null }, [input.gameId])?.get(input.gameId) ?? null, historical: true, awaitingChampionshipScore };
 }
 
 export type CompetitionScenarios = NonNullable<ReturnType<typeof analyzeCompetitionScenarios>>;
+
+/** One traversal for all requested upcoming matchups. Historical reconstruction stays game-specific. */
+export function analyzeUpcomingCompetitionScenarios(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
+  for (const entry of input.entries) validateBracketPicks(input.topology, entry.picks);
+  const comparisons = calculate(input, gameIds.filter((id) => !input.results[id]));
+  return new Map<string, CompetitionScenarios>([...(comparisons ?? [])].map(([gameId, comparison]) => [
+    gameId, { current: comparison.overall, comparison, historical: false, awaitingChampionshipScore: false },
+  ]));
+}

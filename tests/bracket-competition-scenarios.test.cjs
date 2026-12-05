@@ -76,7 +76,7 @@ test('unknown championship score keeps tiebreaker paths conditional and correcti
   assert.ok([alex, jordan, casey, missing].every(row => row.clinchedShareOnPoints && row.onlyTieOnPoints));
   assert.ok([alex, jordan, casey].every(row => row.canWinOutright && !row.clinchedOutright));
   assert.ok(missing.eliminated);
-  assert.match(competitionStory(tie.data).tiebreaker, /combined championship score/);
+  assert.match(competitionStory(tie.data).headline, /championship score can decide first/);
   const final = scenario('exact-correction');
   assert.ok(final.data.competitionScenarios.current.entries[0].clinchedOutright);
   const corrected = final.read(sim.correctSimulationChampionshipTotal(final.state, 56));
@@ -124,4 +124,38 @@ test('a guaranteed tiebreaker edge stays conditional until an official champions
   assert.equal(pending.clinchedOutright, false);
   const settled = exact(entries, { ...fixture.state.results, champ: 'sim-team-2' }, 'champ', 55);
   assert.equal(settled.current.entries[0].clinchedOutright, true);
+});
+
+test('upcoming games share one exact traversal and retain single-game scenario results', () => {
+  const fixture = scenario('exact-rival');
+  const { analyzeUpcomingCompetitionScenarios } = require('../lib/bracket/competitionScenarios.ts');
+  const entries = sim.simulationEntriesFor(fixture.state);
+  const context = { topology, entries, results: fixture.state.results, subjectId: entries[0].id };
+  const ids = ['r1-1', 'sf-1', 'r1-3'];
+  const batch = analyzeUpcomingCompetitionScenarios(context, ids);
+  assert.equal(batch.has('r1-1'), false);
+  for (const id of ids.slice(1)) assert.deepEqual(batch.get(id), exact(entries, context.results, id));
+});
+
+test('watch order emphasizes live bracket stakes, ignores quiet games, and keeps confirmed games out', () => {
+  const fixture = scenario('exact-clinch');
+  const list = (state, preLock = false) => sim.simulationWatch(state, fixture.entryId, preLock).games;
+  const [first] = list(fixture.state);
+  assert.equal(first.gameId, fixture.gameId);
+  assert.match(first.headline, /can clinch/);
+  assert.doesNotMatch(JSON.stringify(list(fixture.state, true)), /clinch|rival|first place/);
+  const live = sim.transitionSimulation(fixture.state, fixture.gameId, 'live', 'sim-team-5');
+  assert.equal(list(live)[0].status, 'live');
+  assert.match(list(live)[0].explanation, /would clinch/);
+  const pending = sim.transitionSimulation(live, fixture.gameId, 'provider_final', 'sim-team-5');
+  assert.equal(list(pending)[0].status, 'updating');
+  assert.match(list(pending)[0].explanation, /would clinch/);
+  const final = sim.transitionSimulation(pending, fixture.gameId, 'official_final', 'sim-team-5');
+  assert.deepEqual(list(final), []);
+  assert.deepEqual(sim.simulationWatch(sim.loadSimulationPreset('quiet').state, 1, false).games, []);
+  const upset = sim.loadSimulationPreset('watch-upset');
+  assert.ok(sim.simulationWatch(upset.state, upset.entryId, false).games.some(game => /stands alone/.test(game.headline)));
+  const unresolved = sim.simulationWatch(sim.initialSimulationState(), 1, true).games.find(game => game.gameId === 'champ');
+  assert.ok(unresolved.participants.every(row => !row.seed));
+  assert.match(unresolved.explanation, /earlier results/);
 });

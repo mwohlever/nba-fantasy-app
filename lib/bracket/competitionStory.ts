@@ -22,7 +22,7 @@ export function competitionStory(data: ImplicationsResponse) {
         : `${subjectName} can still finish first${viewed.onlyTieOnPoints ? " by tying on bracket points" : ""}.`;
   const tiebreaker = !viewed.clinchedOutright && viewed.clinchedOutrightWithRecordedScore ? "Recording a valid combined championship score would settle first in this bracket’s favor."
     : viewed.tiebreakerCanDecideFirst ? "The combined championship score can decide a tie for first."
-    : viewed.onlyTieOnPoints && !viewed.eliminated && !viewed.canWinOutright ? "An outright win is out of reach." : null;
+    : viewed.onlyTieOnPoints && !viewed.eliminated && !viewed.canWinOutright ? "First place can only be shared." : null;
   const outcomes = scenarios.comparison?.outcomes ?? [];
   const selectedBranches = analysis.matchupConfirmed ? outcomes.filter((outcome) => analysis.participants.includes(outcome.teamId)) : [];
   const cards: Record<string, string> = {};
@@ -48,7 +48,7 @@ export function competitionStory(data: ImplicationsResponse) {
     else if (row.newlyEliminated) cards[outcome.teamId] = `A ${team(outcome.teamId)} win would eliminate ${name(row.entryId)} from first-place contention.`;
     else if (row.requiresThisWinner) {
       headline = `${own ? "You need" : `${subjectName} needs`} ${team(outcome.teamId)} to stay in first-place contention.`;
-      cards[outcome.teamId] = "This result keeps a path to first open.";
+
     } else if (row.newlyLostOutright) cards[outcome.teamId] = `${subjectName} could still share first after this result.`;
     else if (row.newlyClinchedShareOnPoints) cards[outcome.teamId] = `${subjectName} would secure at least a share of first on points.`;
     else if (rival) cards[outcome.teamId] = rival.newlyEliminated ? `A ${team(outcome.teamId)} win would eliminate ${name(rival.entryId)}.`
@@ -69,10 +69,16 @@ export function competitionStory(data: ImplicationsResponse) {
       analysis.entryStates[0]?.championStatus === "eliminated") {
     headline = `${own ? "Your" : `${subjectName}’s`} championship pick is gone, but first place is still possible.`;
   }
+  const tiebreakerDecisive = !game.officialWinner && analysis.isChampionship && viewed.clinchedShareOnPoints &&
+    !viewed.canWinOutrightOnPoints && viewed.tiebreakerCanDecideFirst;
+  if (tiebreakerDecisive) {
+    headline = "The championship score can decide first place.";
+    for (const teamId of Object.keys(cards)) delete cards[teamId];
+  }
   const range = viewed.bestRank === viewed.worstRank ? `#${viewed.bestRank}` : `#${viewed.bestRank}–#${viewed.worstRank}`;
   const example = Object.values(viewed.exampleFirstOnPoints ?? {});
   const examplePath = !viewed.clinchedShareOnPoints && !viewed.eliminated && example.length > 0 && example.length <= 3
     ? example.map((winner) => winner ? team(winner) : "").filter(Boolean).join(" → ") : null;
   for (const teamId of Object.keys(cards)) if (cards[teamId] === headline) delete cards[teamId];
-  return { current, range, tiebreaker, headline, cards, examplePath, historical: scenarios.historical };
+  return { current, range, tiebreaker: tiebreakerDecisive ? null : tiebreaker, tiebreakerDecisive, headline, cards, examplePath, historical: scenarios.historical };
 }

@@ -270,8 +270,10 @@ export async function getBracketContestLiveScores(
 ): Promise<BracketLiveScoresModel | null> {
   const detail = await getBracketChallengeDetail(user, contestId);
 
-  if (!detail) return null;
+  return detail ? getBracketLiveScoresForDetail(detail) : null;
+}
 
+export async function getBracketLiveScoresForDetail(detail: BracketChallengeDetail): Promise<BracketLiveScoresModel> {
   try {
     const providerGames = await fetchBracketPostseasonEvents(detail.competition);
 

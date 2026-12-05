@@ -17,12 +17,17 @@ export async function GET(request: Request, context: { params: Promise<{ contest
       (entrantId !== undefined && (!entrantId || entryId !== undefined || !Number.isSafeInteger(bracketNumber) || bracketNumber! < 1)) ||
       (bracketNumber !== undefined && !entrantId))
       return NextResponse.json({ error: "Invalid bracket identity." }, { status: 400 });
+    const watch = params.get("watch") === "1";
     const result = await getBracketGameImplications(user, contestId, {
-      gameId: params.get("gameId") ?? undefined, entryId, entrantId, bracketNumber,
+      gameId: watch ? undefined : params.get("gameId") ?? undefined, entryId, entrantId, bracketNumber, watch,
     });
     if (!result) return NextResponse.json({ error: "Contest not found in active Group." }, { status: 404 });
     if ("error" in result) return NextResponse.json(result, { status: 404 });
-    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+    const response = watch ? {
+      contestId: result.contestId, groupId: result.groupId, subjects: result.subjects, subject: result.subject,
+      poolState: result.poolState, readiness: result.readiness, games: result.watchGames ?? [],
+    } : result;
+    return NextResponse.json(response, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Failed to load bracket game implications", error);
     return NextResponse.json({ error: "Unable to load implications." }, { status: 500 });

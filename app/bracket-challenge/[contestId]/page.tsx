@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import BracketGamesToWatch from "@/components/bracket/BracketGamesToWatch";
 import AppNav from "@/components/AppNav";
 import TeamAvatar from "@/components/ui/TeamAvatar";
 import EditNameButton from "@/components/ui/EditNameButton";
@@ -15,7 +16,7 @@ import CfpFieldSetup from "./CfpFieldSetup";
 
 type Data = {
   detail: {
-    group: { name: string };
+    group: { id: string; name: string };
     canAdministerGroup: boolean;
     canManageCompetitionField: boolean;
     contest: { status: string; lockAt: string | null; maxBracketsPerEntrant: number; rulesSnapshot: Record<string, unknown> };
@@ -131,6 +132,8 @@ export default function BracketChallengeHomePage() {
           <p>Up to {detail.contest.maxBracketsPerEntrant} {detail.contest.maxBracketsPerEntrant === 1 ? "bracket" : "brackets"} per entrant · Picks save automatically{localDeadline && <> · Deadline {localDeadline} (local time)</>}</p>
           {tiebreakerEnabled && <p>Optional tiebreaker: closest prediction of the combined final championship score. Equal distances share a rank.</p>}
         </div>
+        {detail.competition.formatKey === "cfp" && detail.contest.status !== "setup" ?
+          <BracketGamesToWatch contestId={contestId} groupId={detail.group.id} /> : null}
         <section className="mt-5">
           {!data.picksVisible ? (
             <>

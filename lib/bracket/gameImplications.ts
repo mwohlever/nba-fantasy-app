@@ -1,6 +1,6 @@
 import { scoreBracket, validateBracketResults } from "./scoring";
 import { orderedBracketGames, resolveBracketGame } from "./topology";
-import type { BracketPicks, BracketResults, BracketScoringRules, BracketTopology } from "./types";
+import type { BracketPicks, BracketResults, BracketScore, BracketScoringRules, BracketTopology } from "./types";
 import { rankBracketEntries } from "./ranking";
 import { derivePersonalGamePath } from "./personalPath";
 
@@ -11,6 +11,7 @@ export type ImplicationEntry = { id: number | null; label: string; picks: Bracke
 export function deriveGameImplications(input: {
   topology: BracketTopology; gameId: string; results: BracketResults;
   officialTotal?: number | null;
+  currentScores?: ReadonlyMap<ImplicationEntry, BracketScore>;
   subject: ImplicationEntry; rivals: ImplicationEntry[] | null;
 }) {
   const { topology, gameId, results, subject } = input;
@@ -38,8 +39,8 @@ export function deriveGameImplications(input: {
   const eligible = [...new Set(candidates.get(gameId) ?? [])];
   const rivals = input.rivals?.filter((entry) => subject.id === null || entry.id !== subject.id) ?? null;
   const cohort = [subject, ...(rivals ?? [])];
-  const scores = cohort.map((entry) => scoreBracket(topology, entry.picks, before, entry.rules));
-  const currentScores = cohort.map((entry) => scoreBracket(topology, entry.picks, results, entry.rules));
+  const currentScores = cohort.map((entry) => input.currentScores?.get(entry) ?? scoreBracket(topology, entry.picks, results, entry.rules));
+  const scores = winner ? cohort.map((entry) => scoreBracket(topology, entry.picks, before, entry.rules)) : currentScores;
   const current = currentScores[0];
   const pick = current.breakdown.find((row) => row.gameId === gameId)!;
   const championGame = games.at(-1)!;

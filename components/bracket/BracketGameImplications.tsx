@@ -171,7 +171,7 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                   {narrative.story.championship.runnerUp ? <p className="mt-1 text-sm">Runner-up: {narrative.story.championship.runnerUp}</p> : null}
                   {narrative.story.championship.score ? <p className="mt-1 font-bold">Final scoreboard: {narrative.story.championship.score}</p> : null}
                 </section> : null}
-                {narrative.story?.supports.length ? <div className="space-y-3 border-l-2 border-sky-200 pl-3">{narrative.story.supports.map((line) => <div key={line.id}><p className="font-bold text-slate-950">{line.headline}</p>{line.body ? <p className="mt-1 text-xs">{line.body}</p> : null}</div>)}</div> : null}
+                {!competition?.tiebreakerDecisive && narrative.story?.supports.length ? <div className="space-y-3 border-l-2 border-sky-200 pl-3">{narrative.story.supports.map((line) => <div key={line.id}><p className="font-bold text-slate-950">{line.headline}</p>{line.body ? <p className="mt-1 text-xs">{line.body}</p> : null}</div>)}</div> : null}
                 {narrative.story?.recap.length ? <section aria-label="Confirmed contest recap" className="space-y-2 border-t border-slate-200 pt-3">{narrative.story.recap.map((line) => <p key={line}>{line}</p>)}</section> : null}
                 {narrative.privacy ? <p className="text-xs text-slate-500">{narrative.privacy}</p> : null}
               </>}

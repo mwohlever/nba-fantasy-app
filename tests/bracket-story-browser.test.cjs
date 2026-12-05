@@ -106,7 +106,7 @@ test('exact simulator stories stay conditional through provider final and rerank
       await scenario.selectOption('exact-champion-alive');
       await page.getByRole('heading', { name: /championship pick is gone, but first place is still possible/ }).waitFor();
       await scenario.selectOption('exact-tiebreak');
-      await outlook.getByText(/combined championship score can decide a tie/).waitFor();
+      await page.getByRole("heading", { name: "The championship score can decide first place.", exact: true }).waitFor();
       await scenario.selectOption('exact-correction');
       const recap = page.getByRole('region', { name: 'Confirmed contest recap' });
       await recap.getByText(/You finished #1 with/).waitFor();

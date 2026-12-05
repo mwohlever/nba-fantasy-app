@@ -1,0 +1,116 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const modulePath = process.env.FOOTBALL_BROWSER_MODULE;
+const base = process.env.BRACKET_DEV_BROWSER_URL;
+const enabled = Boolean(modulePath && base);
+const context = {
+  canAdministerGroup: false, isSuperAdmin: false,
+  group: { id: 'fixture-group', name: 'Fixture Group', slug: 'fixture', isActive: true },
+  membership: { id: 'fixture-membership', role: 'member', isActive: true },
+  leagues: [{ id: 'cfp-league', sportKey: 'bracket_challenge', isEnabled: true, settings: {} }],
+};
+const subjects = [
+  { entrantId: 'self', bracketNumber: 1, entryId: 1, label: 'My bracket', snapshotStatus: 'frozen' },
+  { entrantId: 'managed', bracketNumber: 1, entryId: 2, label: 'Nico · Bracket 1', snapshotStatus: 'frozen' },
+  { entrantId: 'self', bracketNumber: 2, entryId: null, label: 'My second bracket', snapshotStatus: 'draft' },
+];
+const schedule = (selected) => [1, 2, 3, 4].map(id => ({
+  gameId: `r1-${id}`, scheduledAt: '2026-12-19T01:00:00Z', status: id === 2 ? 'live' : 'scheduled',
+  participants: [{ name: 'River Rebels', seed: 8 }, { name: 'Lake Lions', seed: 9 }],
+  headline: `${selected.label} Game ${id}`, explanation: 'A win keeps the bracket in contention.',
+}));
+
+test('Bracket home shows the top three, preserves selection in links, and discards stale responses', {
+  skip: !enabled && 'Set Playwright module and Dev URL', timeout: 120000,
+}, async () => {
+  const browser = await require(modulePath).chromium.launch();
+  try {
+    for (const width of [390, 1024]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(15000);
+      let releaseManaged;
+      const managed = new Promise((resolve) => { releaseManaged = resolve; });
+      let recordManaged;
+      const started = new Promise((resolve) => { recordManaged = resolve; });
+      await page.route('**/api/**', async route => {
+        const url = new URL(route.request().url());
+        let body = { success: true };
+        if (url.pathname === '/api/groups/context') body = { context, groups: [] };
+        if (url.pathname.endsWith('/leaderboard')) body = {
+          detail: { group: context.group, contest: { status: 'open', maxBracketsPerEntrant: 2 }, competition: { id: 1, name: 'CFP Fixture', season: 2026, formatKey: 'cfp' } },
+          rounds: [], participation: [], standings: [], personalSummary: { totalBrackets: 0, completeBrackets: 0 }, picksVisible: false, poolVisibility: 'pre_lock',
+        };
+        if (url.searchParams.get('watch') === '1') {
+          const entrantId = url.searchParams.get('entrantId');
+          const number = Number(url.searchParams.get('bracketNumber'));
+          const selected = subjects.find(row => row.entrantId === entrantId && row.bracketNumber === number) ?? subjects[0];
+          if (entrantId === 'managed') { recordManaged(); await managed; }
+          body = { contestId: 'fixture-watch', groupId: context.group.id, subject: selected, subjects, readiness: 'available', poolState: 'available', games: schedule(selected) };
+        }
+        await route.fulfill({ json: body }).catch(() => {});
+      });
+      await page.goto(`${base}/bracket-challenge/fixture-watch`);
+      const watch = page.getByRole('region', { name: 'Games to Watch' });
+      await watch.getByText('My bracket Game 1').waitFor();
+      assert.equal(await watch.getByRole('link').count(), 3);
+      assert.match(await watch.getByRole('link').first().getAttribute('href'), /gameId=r1-1&tab=implications&entryId=1/);
+      await watch.getByRole('button', { name: 'Show 1 more game' }).click();
+      assert.equal(await watch.getByRole('link').count(), 4);
+      const picker = watch.getByRole('combobox', { name: 'Recommendations for' });
+      await picker.selectOption('managed:1');
+      await started;
+      assert.equal(await watch.getByRole('link').count(), 0);
+      await picker.selectOption('self:2');
+      await watch.getByText('My second bracket Game 1').waitFor();
+      releaseManaged();
+      assert.equal(await watch.getByRole('link').count(), 3);
+      assert.match(await watch.getByRole('link').first().getAttribute('href'), /tab=implications&entrantId=self&bracket=2/);
+      assert.equal(await watch.getByText('Nico · Bracket 1 Game 1').count(), 0);
+      assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('simulator Watch evolves with live state, official results, and privacy', {
+  skip: !enabled && 'Set Playwright module and Dev URL', timeout: 120000,
+}, async () => {
+  const browser = await require(modulePath).chromium.launch();
+  try {
+    for (const width of [390, 1024]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const requests = [];
+      await page.route('**/api/**', route => {
+        requests.push(route.request().url());
+        return route.fulfill({ status: 403, body: '{}' });
+      });
+      await page.goto(`${base}/dev/cfp-simulation`);
+      const watch = page.getByRole('region', { name: 'Games to Watch' });
+      const scenario = page.getByRole('combobox', { name: 'Simulation scenario' });
+      const state = page.getByRole('combobox', { name: 'Simulation game state' });
+      const lock = page.getByRole('combobox', { name: 'Simulation contest lock' });
+      await scenario.selectOption('exact-clinch');
+      await watch.getByText('You can clinch first in this game.').waitFor();
+      await lock.selectOption('before');
+      await watch.getByText('Your championship pick is on the line.').waitFor();
+      assert.equal(await watch.getByText(/clinch first/).count(), 0);
+      await lock.selectOption('after');
+      await state.selectOption('live');
+      await watch.getByText('Live', { exact: true }).waitFor();
+      await state.selectOption('provider_final');
+      await watch.getByText('Final · Updating brackets', { exact: true }).waitFor();
+      await state.selectOption('official_final');
+      await watch.getByText(/No upcoming games/).waitFor();
+      await scenario.selectOption('watch-upset');
+      await watch.getByText(/stands alone/).first().waitFor();
+      await watch.getByRole('combobox', { name: 'Recommendations for' }).selectOption('sim-entrant-1:1');
+      assert.equal(await watch.getByText(/Casey’s bracket stands alone/).count(), 0);
+      await scenario.selectOption('quiet');
+      await watch.getByText(/No upcoming games/).waitFor();
+      assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
+      assert.deepEqual(requests, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

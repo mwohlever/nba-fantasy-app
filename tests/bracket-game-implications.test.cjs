@@ -130,6 +130,7 @@ Module._load = function(request, parent, isMain) {
   return load.call(this, request, parent, isMain);
 };
 const { getBracketGameImplications } = require('../lib/bracket/gameImplications.server.ts');
+require('../lib/bracket/liveScores.server.ts');
 Module._load = load;
 Module._resolveFilename = resolve;
 function setup(locked = true) {
@@ -396,4 +397,22 @@ test('championship score-only corrections refresh recaps and reorder equally sco
   assert.equal(corrected.game.officialChampionshipScore.homeScore, 34);
   assert.notEqual(corrected.freshness.resultsVersion, first.freshness.resultsVersion);
   assert.ok(!queries.includes('bracket_master_picks'));
+});
+
+test('watch selection is restricted to owned brackets in the authorized contest, even after lock', async () => {
+  for (const locked of [false, true]) {
+    setup(locked);
+    for (const row of tables.bracket_games) row.provider_event_id = null;
+    tables.bracket_competition_teams = ['A', 'B', 'C', 'D'].map((id, seed) => ({
+      competition_id: 1, provider_team_id: id, seed: seed + 1, display_name: id,
+    }));
+    const watch = await getBracketGameImplications(user, 'contest1', { watch: true });
+    assert.ok(watch.subjects.every(subject => subject.entrantId === 'managed'));
+    assert.equal(watch.subject.entrantId, 'managed');
+    assert.ok(watch.watchGames.length);
+    assert.ok('error' in await getBracketGameImplications(user, 'contest1', { watch: true, entryId: 1 }));
+    if (!locked) assert.doesNotMatch(JSON.stringify(watch.watchGames), /Josh|Jordan/);
+    activeLeague = 'league2';
+    assert.equal(await getBracketGameImplications(user, 'contest1', { watch: true }), null);
+  }
 });
