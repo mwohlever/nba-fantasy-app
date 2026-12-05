@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import CfpFieldSetup from "@/app/bracket-challenge/[contestId]/CfpFieldSetup";
 import { bracketDeadlineFromLocalInput, bracketDeadlineToLocalInput } from "@/lib/bracket/deadlineInput";
+import type { EventDiscovery } from "@/lib/bracket/eventDiscovery";
 import { bracketRoundLabel } from "@/lib/bracket/contestDefaults";
 
 const endpoint = "/api/admin/bracket-challenge/official";
@@ -20,8 +21,20 @@ type SavedResult = {
 };
 type Game = {
   key: string; round: string; sources: string[]; kickoff: string | null; site: string; eventId: string | null;
+  bindingEditable?: boolean;
+  startedOrRecorded?: boolean;
   binding?: { status: string; kickoffMismatch: boolean; kickoff?: string; matchup?: string } | null;
   result?: SavedResult | null;
+};
+
+type ScheduleChange = {
+  game_key: string; kickoff: string | null; site: string; event_id: string | null; expected_event_id: string | null;
+};
+
+const discoveryLabels = {
+  confident: "Confident match",
+  review: "Possible matches · review needed",
+  unavailable: "No matching ESPN event available",
 };
 
 const bindingLabels: Record<string, string> = {
@@ -46,6 +59,8 @@ export default function OfficialCfpSetup() {
   const [fieldDirty, setFieldDirty] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [discovery, setDiscovery] = useState<EventDiscovery | null>(null);
+  const [choices, setChoices] = useState<Record<string, string>>({});
   const [correction, setCorrection] = useState<{ key: string; updatedAt: string; homeTeamId: string; homeScore: string; awayScore: string } | null>(null);
 
   useEffect(() => {
@@ -64,9 +79,11 @@ export default function OfficialCfpSetup() {
     setGames(result.games ?? []);
     setSeeded(result.seeded ?? 0);
     setDirty(false);
+    setDiscovery(null);
+    setChoices({});
   }
 
-  async function act(action: string, schedule?: { game_key: string; kickoff: string | null; site: string; event_id: string | null }[]) {
+  async function act(action: string, schedule?: ScheduleChange[]) {
     if (busy) return;
     if (action === "publish" && !window.confirm("Open official CFP submissions for both 111 and Test Group? Confirm the official field and schedule have been verified.")) return;
     setBusy(true);
@@ -83,6 +100,23 @@ export default function OfficialCfpSetup() {
       setNotice(({ create: "Official tournament created in setup.", schedule: "Schedule saved.", bindings: "ESPN event bindings saved.", contests: "Both Group challenges are in setup.", publish: "Official submissions are open for both Groups." })[action] ?? "Saved.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to save official CFP setup.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function findEspnGames() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`${endpoint}?discoverBindings=1`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setDiscovery(result);
+      setChoices({});
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to find ESPN games.");
     } finally {
       setBusy(false);
     }
@@ -140,6 +174,11 @@ export default function OfficialCfpSetup() {
   function editGame(key: string, patch: Partial<Game>) {
     setGames((current) => current.map((game) => game.key === key ? { ...game, ...patch } : game));
     setDirty(true);
+    setChoices((current) => ({ ...current, [key]: "" }));
+    if ("kickoff" in patch || "site" in patch) {
+      setDiscovery(null);
+      setChoices({});
+    }
   }
 
   const setup = data?.competition?.status === "setup";
@@ -147,11 +186,52 @@ export default function OfficialCfpSetup() {
   const schedulesSaved = data?.games?.length === 11 && data.games.every((game) => game.kickoff && game.site);
   const contestsReady = launchGroups.every((group) => data?.contests?.some((contest) => contest.league_id === group.league && contest.status === "setup"));
 
+  const savedGames = new Map(data?.games?.map((game) => [game.key, game]));
+  const scheduleChanged = games.some((game) => {
+    const saved = savedGames.get(game.key);
+    return saved?.kickoff !== game.kickoff || saved?.site !== game.site;
+  });
+  const editable = (game: Game) => {
+    const saved = savedGames.get(game.key);
+    return setup || (published && !saved?.startedOrRecorded && (!saved?.eventId || saved.bindingEditable));
+  };
+  const availableFor = (key: string, eventId: string) => !games.some((game) =>
+    game.key !== key && (game.eventId === eventId || savedGames.get(game.key)?.eventId === eventId || choices[game.key] === eventId));
+
+  function applyChoices() {
+    const selected = games.filter((game) => choices[game.key]);
+    if (!selected.length) return;
+    if (selected.some((game) => !editable(game) || !availableFor(game.key, choices[game.key]))) {
+      setError("Each ESPN event can only be used once. Review the selections before applying them.");
+      return;
+    }
+    setGames((current) => current.map((game) => choices[game.key] ? { ...game, eventId: choices[game.key] } : game));
+    setChoices({});
+    setDirty(true);
+    setError("");
+    setNotice("ESPN selections added to the form. Save to confirm the bindings.");
+  }
+
   function saveSchedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void act(setup ? "schedule" : "bindings", games.map((game) => ({
+    const schedule = games.map((game) => ({
       game_key: game.key, kickoff: game.kickoff, site: game.site, event_id: game.eventId?.trim() || null,
-    })));
+      expected_event_id: savedGames.get(game.key)?.eventId ?? null,
+    }));
+    const ids = schedule.flatMap((game) => game.event_id ? [game.event_id] : []);
+    if (new Set(ids).size !== ids.length) {
+      setError("Each ESPN event can only be bound to one game.");
+      return;
+    }
+    const changed = schedule.filter((game) => game.event_id !== game.expected_event_id);
+    if (!setup && !changed.length) return;
+    if (published && changed.some((game) => !game.event_id)) {
+      setError("Enter a replacement ESPN event ID to correct a saved binding.");
+      return;
+    }
+    const replacements = changed.filter((game) => game.expected_event_id);
+    if (replacements.length && !window.confirm(`Change the saved ESPN bindings for ${replacements.map((game) => game.game_key).join(", ")}?`)) return;
+    void act(setup ? "schedule" : "bindings", setup ? schedule : changed);
   }
 
   return <section className="space-y-4 rounded-xl bg-slate-950 p-4 text-slate-100">
@@ -165,8 +245,24 @@ export default function OfficialCfpSetup() {
       <form className="space-y-3 border-t border-slate-700 pt-3" onSubmit={saveSchedule}>
         <h3 className="font-semibold">Kickoffs, bowls, and ESPN events</h3>
         {setup && <p className="text-sm text-slate-300">Enter all kickoffs in your local time. Assign each bowl to its official bracket path.</p>}
+        {(setup || published) && <div className="space-y-1">
+          <button type="button" className={buttonClass}
+            disabled={busy || fieldDirty || scheduleChanged || !games.some((game) => game.kickoff)}
+            onClick={() => void findEspnGames()}>Find ESPN Games</button>
+          <p className="text-xs text-slate-300">Save the field and kickoffs before searching. Review ESPN matches below or enter an event ID manually. Bindings are optional for publication.</p>
+          {discovery && !discovery.events.length && <p role="status" className="text-sm text-slate-300">ESPN has no events available for the saved dates.</p>}
+        </div>}
         <div className="divide-y divide-slate-700">
-          {games.map((game) => <div className="grid gap-2 py-2 sm:grid-cols-2" key={game.key}>
+          {games.map((game) => {
+            const match = discovery?.matches[game.key];
+            const candidates = (match?.candidates ?? []).filter(({ eventId }) => availableFor(game.key, eventId));
+            const candidateIds = new Set(candidates.map(({ eventId }) => eventId));
+            const otherEvents = discovery?.events.filter((event) => !candidateIds.has(event.id) && availableFor(game.key, event.id));
+            const eventLabel = (id: string) => {
+              const event = discovery?.events.find((event) => event.id === id);
+              return event ? `${event.title} · ${new Date(event.kickoff).toLocaleString()} · ESPN ${id}` : id;
+            };
+            return <div className="grid gap-2 py-2 sm:grid-cols-2" key={game.key}>
             <div className="text-sm sm:col-span-2">
               <strong>{game.key} · {bracketRoundLabel(game.round)}</strong> · {game.sources.join(" vs. ")}
             </div>
@@ -179,17 +275,39 @@ export default function OfficialCfpSetup() {
                 onChange={(event) => editGame(game.key, { site: event.target.value })} />
             </label>
             <label className="text-xs">ESPN event ID (optional)
-              <input className={inputClass} type="text" inputMode="numeric" pattern="[0-9]*" disabled={busy || (!setup && (!published || Boolean(data.games?.find((saved) => saved.key === game.key)?.eventId)))}
+              <input className={inputClass} type="text" inputMode="numeric" pattern="[1-9][0-9]*" disabled={busy || !editable(game)}
                 value={game.eventId ?? ""} onChange={(event) => editGame(game.key, { eventId: event.target.value })} />
             </label>
+            {discovery && match && editable(game) && <div className="space-y-1 text-xs sm:col-span-2">
+              <p className="font-semibold">{discoveryLabels[candidates.length
+                ? candidates[0].eventId === match.candidates[0]?.eventId ? match.status : "review"
+                : "unavailable"]}</p>
+              {candidates[0] && <p>{eventLabel(candidates[0].eventId)} · {candidates[0].evidence.join(" · ")}</p>}
+              {(candidates.length > 0 || Boolean(otherEvents?.length)) && <label className="block">
+                ESPN event for {game.key}
+                <select className={inputClass} disabled={busy} value={choices[game.key] ?? ""}
+                  onChange={(event) => setChoices((current) => ({ ...current, [game.key]: event.target.value }))}>
+                  <option value="">Keep current entry</option>
+                  {candidates.length > 0 && <optgroup label="Suggested events">
+                    {candidates.map(({ eventId }) => <option key={eventId} value={eventId}>{eventLabel(eventId)}</option>)}
+                  </optgroup>}
+                  {Boolean(otherEvents?.length) && <optgroup label="Other ESPN events · manual selection">
+                    {otherEvents?.map(({ id }) => <option key={id} value={id}>{eventLabel(id)}</option>)}
+                  </optgroup>}
+                </select>
+              </label>}
+            </div>}
             {game.binding && <p className="text-xs text-slate-300 sm:col-span-2">
               {bindingLabels[game.binding.status] ?? game.binding.status}
               {game.binding.matchup && <> · ESPN lists {game.binding.matchup}</>}
               {game.binding.kickoffMismatch && <> · Kickoff differs from ESPN ({bracketDeadlineToLocalInput(game.binding.kickoff ?? null).replace("T", " ")} local)</>}
             </p>}
-          </div>)}
+          </div>;
+          })}
         </div>
-        {(setup || published) && <button className={buttonClass} disabled={busy || !dirty}>{setup ? "Save schedule" : "Save new ESPN bindings"}</button>}
+        {discovery && Object.values(choices).some(Boolean) && <button type="button" className={buttonClass}
+          disabled={busy} onClick={applyChoices}>Apply selected ESPN events</button>}
+        {(setup || published) && <button className={buttonClass} disabled={busy || !dirty || Object.values(choices).some(Boolean)}>{setup ? "Save schedule" : "Save ESPN bindings"}</button>}
       </form>
       <button type="button" className={buttonClass} disabled={busy || dirty || fieldDirty}
         onClick={() => void verifyBindings()}>Check saved ESPN bindings</button>

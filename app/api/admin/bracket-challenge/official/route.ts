@@ -4,6 +4,8 @@ import { syncClaimedBracketCompetition } from "@/lib/bracket/backgroundSync.serv
 import { bracketLiveScoresMappingState } from "@/lib/bracket/liveScores.server";
 import { fetchBracketPostseasonEvents, type NcaaEspnGame } from "@/lib/providers/ncaa";
 import { bracketScoringPending } from "@/lib/bracket/resultReadiness";
+import { matchBracketEvents, type DiscoveryEvent } from "@/lib/bracket/eventDiscovery";
+import { cfpDiscoveryDateRange, fetchCfpDiscoveryEvents } from "@/lib/providers/cfpEventDiscovery.server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export async function GET(request: Request) {
@@ -26,6 +28,28 @@ export async function GET(request: Request) {
   }
   const gameById = new Map(games.data.map((game) => [game.id, game]));
   const teamsById = new Map(seeded.data.map((team) => [team.provider_team_id, team.display_name]));
+  const participants = (game: typeof games.data[number]) => [
+    game.source_a_team_id ?? gameById.get(game.source_a_game_id)?.winner_team_id ?? null,
+    game.source_b_team_id ?? gameById.get(game.source_b_game_id)?.winner_team_id ?? null,
+  ];
+  if (new URL(request.url).searchParams.get("discoverBindings") === "1") {
+    let dates;
+    try {
+      dates = cfpDiscoveryDateRange(games.data.map((game) => game.scheduled_at));
+    } catch (error) {
+      return NextResponse.json({ error: (error as Error).message }, { status: 400, headers });
+    }
+    if (!dates) return NextResponse.json({ error: "Save the tournament kickoffs before finding ESPN games." }, { status: 400, headers });
+    try {
+      const events = await fetchCfpDiscoveryEvents(dates);
+      return NextResponse.json(matchBracketEvents(games.data.map((game) => ({
+        key: game.game_key, kickoff: game.scheduled_at, site: game.metadata?.site ?? "",
+        eventId: game.provider_event_id, teamIds: participants(game).filter((id): id is string => Boolean(id)),
+      })), events), { headers });
+    } catch {
+      return NextResponse.json({ error: "ESPN games are temporarily unavailable. Try again or enter the event ID manually." }, { status: 502, headers });
+    }
+  }
   const verify = new URL(request.url).searchParams.get("verifyBindings") === "1";
   let events: NcaaEspnGame[] | null = null;
   if (verify && games.data.some((game) => game.provider_event_id)) {
@@ -35,22 +59,38 @@ export async function GET(request: Request) {
       // Keep the stored bindings visible when ESPN is unavailable.
     }
   }
+  let placeholders: DiscoveryEvent[] = [];
+  if (verify && games.data.some((game) => game.provider_event_id &&
+      !events?.some((event) => event.espnEventId === game.provider_event_id))) {
+    try {
+      const dates = cfpDiscoveryDateRange(games.data.map((game) => game.scheduled_at));
+      if (dates) {
+        placeholders = await fetchCfpDiscoveryEvents(dates);
+        events ??= [];
+      }
+    } catch {
+      // The saved ID and the season-feed validation are still available.
+    }
+  }
   return NextResponse.json({
     competition: competition.data, seeded: seeded.data.length, contests: contests.data,
     games: games.data.map((game) => {
-      const participantIds = [
-        game.source_a_team_id ?? gameById.get(game.source_a_game_id)?.winner_team_id ?? null,
-        game.source_b_team_id ?? gameById.get(game.source_b_game_id)?.winner_team_id ?? null,
-      ];
+      const participantIds = participants(game);
       const matches = events?.filter((event) => event.espnEventId === game.provider_event_id) ?? [];
       const event = matches.length === 1 ? matches[0] : undefined;
+      const placeholder = !matches.length ? placeholders.find(({ id }) => id === game.provider_event_id) : undefined;
+      const expected = participantIds.filter((id): id is string => Boolean(id));
+      const known = expected.filter((id) => placeholder?.teamIds.includes(id)).length;
+      const fallbackStatus = placeholder && (placeholder.teamIds.length === 2 && known < expected.length ? "identity_mismatch"
+        : known === 2 ? "valid" : known === 1 ? "partially_valid" : "bound_unresolved");
+      const kickoff = event?.kickoffAt ?? placeholder?.kickoff;
       const binding = verify ? {
-        status: matches.length > 1 ? "duplicate" : bracketLiveScoresMappingState({
+        status: matches.length > 1 ? "duplicate" : fallbackStatus || bracketLiveScoresMappingState({
           providerAvailable: events !== null, providerEventId: game.provider_event_id,
           providerGame: event, expectedTeamIds: participantIds,
         }),
-        kickoffMismatch: Boolean(event && game.scheduled_at && Date.parse(game.scheduled_at) !== Date.parse(event.kickoffAt)),
-        ...(event ? { kickoff: event.kickoffAt, matchup: `${event.awayTeam.displayName} vs. ${event.homeTeam.displayName}` } : {}),
+        kickoffMismatch: Boolean(kickoff && game.scheduled_at && Date.parse(game.scheduled_at) !== Date.parse(kickoff)),
+        ...(event ? { kickoff: event.kickoffAt, matchup: `${event.awayTeam.displayName} vs. ${event.homeTeam.displayName}` } : placeholder ? { kickoff, matchup: placeholder.title } : {}),
       } : null;
       const stored = game.metadata?.bracket_official_result;
       return {
@@ -58,6 +98,9 @@ export async function GET(request: Request) {
         sources: [[game.source_a_seed, game.source_a_game_id], [game.source_b_seed, game.source_b_game_id]]
           .map(([seed, gameId]) => seed !== null ? "Seed " + seed : "Winner of " + gameById.get(gameId)?.game_key),
         kickoff: game.scheduled_at, site: game.metadata?.site ?? "", eventId: game.provider_event_id, binding,
+        startedOrRecorded: game.status !== "scheduled" || Boolean(game.winner_team_id || stored),
+        bindingEditable: game.status === "scheduled" && !game.winner_team_id && !stored &&
+          Date.parse(game.scheduled_at ?? "") > Date.now(),
         result: game.status === "final" && game.winner_team_id && game.provider_event_id && participantIds.every(Boolean) ? {
           winner: game.winner_team_id, updatedAt: game.updated_at,
           teams: participantIds.map((id) => ({ id: id!, name: teamsById.get(id!) ?? id! })),
@@ -91,7 +134,14 @@ export async function POST(request: Request) {
     const sync = await syncClaimedBracketCompetition(Number(result.data), true, true).catch(() => null);
     return NextResponse.json({ competitionId: result.data, scoringPending: sync?.state !== "succeeded" });
   }
-  if (!["create", "schedule", "bindings", "contests", "publish"].includes(body?.action) ||
+  if (body?.action === "bindings" || body?.action === "schedule") {
+    const result = await supabaseAdmin.rpc("update_official_cfp_bindings", {
+      p_user_id: user.id, p_changes: body.schedule ?? null, p_setup: body.action === "schedule",
+    });
+    if (result.error) return NextResponse.json({ error: result.error.message }, { status: 400 });
+    return NextResponse.json({ competitionId: result.data });
+  }
+  if (!["create", "contests", "publish"].includes(body?.action) ||
       (body.action === "publish" && body.confirmPublication !== true)) {
     return NextResponse.json({ error: "Choose a valid action and explicitly confirm publication." }, { status: 400 });
   }
