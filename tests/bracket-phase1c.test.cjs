@@ -134,7 +134,7 @@ test('simulation pregame/live/provider-final never advances an official winner; 
   assert.match(bracketMatchupFacts(provider.matchup, provider.provider).status, /Awaiting official result/);
   state = sim.transitionSimulation(state, 'r1-1', 'official_final', team(9));
   assert.equal(state.results['r1-1'], team(9));
-  assert.equal(sim.simulationResponse(state, 'r1-1', { entryId: 2 }).analysis.outcomes.length, 1);
+  assert.equal(sim.simulationResponse(state, 'r1-1', { entryId: 2 }).analysis.outcomes.filter(row => row.confirmed).length, 1);
 });
 test('changing an earlier result clears all dependent official outcomes and state, preserving unrelated results', () => {
   let state = sim.prepareSimulationMatchup(sim.initialSimulationState(), 'champ', 2);

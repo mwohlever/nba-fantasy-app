@@ -72,12 +72,16 @@ test('managed or other entrants are named, never addressed as the viewer', () =>
   assert.equal(narrative.cards[0].award, 'Nico earns 3 points');
   assert.doesNotMatch(JSON.stringify(narrative), /\bYou\b|\byour\b|You’ve/);
 });
-test('completed games use past tense and only the actual outcome, including eliminated rival championship picks', () => {
+test('completed games distinguish actual and alternate outcomes, including eliminated rival championship picks', () => {
   const narrative = gameImplicationsNarrative(response({ results: { semi: 'B' } }), 'post');
-  assert.equal(narrative.cards.length, 1);
+  assert.equal(narrative.cards.length, 2);
   assert.equal(narrative.headline, 'Beta won. You earned 0 points.');
-  assert.match(narrative.cards[0].rivals[0], /Josh had Alpha.*win knocked out.*31 points/);
-  assert.doesNotMatch(JSON.stringify(narrative.cards), /If |would |earns/);
+  const actual = narrative.cards.find(card => card.state === 'confirmed');
+  assert.match(actual.rivals[0], /Josh had Alpha.*win knocked out.*31 points/);
+  assert.equal(actual.points, 0);
+  const alternate = narrative.cards.find(card => card.state === 'alternate');
+  assert.equal(alternate.title, 'If Alpha had won');
+  assert.equal(alternate.points, 3);
 });
 test('live and provider-final scores never produce confirmed advancement prose', () => {
   assert.match(gameImplicationsNarrative(response(), 'in').context, /score is live/);
@@ -100,4 +104,16 @@ test('unresolved games describe conditional participation and no confirmed match
   const narrative = gameImplicationsNarrative(response({ gameId: 'final' }));
   assert.match(narrative.context, /matchup isn’t set/);
   assert.ok(narrative.cards.every(card => card.title.includes('reaches this game')));
+});
+
+test('outcome highlight tracks validated live and reported results without awarding points', () => {
+  const provider = { status: 'in', awayTeam: { id: 'A', score: 14 }, homeTeam: { id: 'B', score: 7 } };
+  const states = (game) => gameImplicationsNarrative(response(), game).cards.map(card => card.state);
+  assert.deepEqual(states(provider), ['leading', 'hypothetical']);
+  assert.deepEqual(states({ ...provider, awayTeam: { id: 'A', score: 7 } }), ['hypothetical', 'hypothetical']);
+  assert.deepEqual(states({ ...provider, awayTeam: { id: 'B', score: 14 } }), ['hypothetical', 'hypothetical']);
+  const reported = { ...provider, status: 'post', completed: true, winnerTeamId: 'A', awayTeam: { id: 'A', score: null } };
+  assert.deepEqual(states(reported), ['pending', 'hypothetical']);
+  const official = gameImplicationsNarrative(response({ results: { semi: 'B' } }), reported);
+  assert.deepEqual(official.cards.map(card => [card.state, card.points]), [['alternate', 3], ['confirmed', 0]]);
 });

@@ -58,13 +58,18 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
   const phase = official ? "official" : typeof provider === "string" ? provider === "post" ? "provider_final" : provider === "in" ? "live" : "pregame"
     : provider?.status === "post" ? "provider_final" : provider?.status === "in" || data.game?.officialStatus === "in_progress" ? "live" : "pregame";
   const providerGame = typeof provider === "object" ? provider : null;
-  const validScore = providerGame && a.matchupConfirmed && [providerGame.awayTeam.id, providerGame.homeTeam.id].every((id) => a.participants.includes(id))
+  const validScore = providerGame && a.matchupConfirmed && providerGame.awayTeam.id !== providerGame.homeTeam.id && [providerGame.awayTeam.id, providerGame.homeTeam.id].every((id) => a.participants.includes(id))
     && typeof providerGame.awayTeam.score === "number" && Number.isFinite(providerGame.awayTeam.score) && providerGame.awayTeam.score >= 0
     && typeof providerGame.homeTeam.score === "number" && Number.isFinite(providerGame.homeTeam.score) && providerGame.homeTeam.score >= 0;
   const margin = validScore ? Math.abs(providerGame!.awayTeam.score! - providerGame!.homeTeam.score!) : null;
-  const apparentWinner = validScore && margin! > 0 ? providerGame!.awayTeam.score! > providerGame!.homeTeam.score! ? providerGame!.awayTeam.id : providerGame!.homeTeam.id : null;
-  const showOutcomes = !official && phase !== "provider_final" && a.matchupConfirmed && significance.primary.kind !== "low_impact"
-    && (allowGroup ? significance.competitiveDifference : (a.personalPath?.futureWins.length ?? 0) > 0);
+  const scoreLeader = validScore && margin! > 0 ? providerGame!.awayTeam.score! > providerGame!.homeTeam.score! ? providerGame!.awayTeam.id : providerGame!.homeTeam.id : null;
+  const reportedWinner = phase === "provider_final" && !validScore && providerGame?.completed && providerGame.winnerTeamId &&
+    a.matchupConfirmed && a.participants.includes(providerGame.winnerTeamId) &&
+    providerGame.awayTeam.id !== providerGame.homeTeam.id &&
+    [providerGame.awayTeam.id, providerGame.homeTeam.id].every((id) => a.participants.includes(id))
+    ? providerGame.winnerTeamId : null;
+  const apparentWinner = scoreLeader ?? reportedWinner;
+  const showOutcomes = a.matchupConfirmed && a.outcomes.length > 0;
   let main = describe(significance.primary);
   let supports = significance.supporting.map((candidate) => ({ ...describe(candidate), id: candidate.id }));
   const recap: string[] = [];
@@ -90,10 +95,10 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
         }
       }
     } else {
-      const lost = a.outcomes[0];
+      const lost = a.outcomes.find((outcome) => outcome.confirmed)!;
       const titleLosses = allowGroup ? a.exposure.find((row) => row.teamId === lost.loserTeamId)?.championEntries?.filter((row) => row.aliveBefore) ?? [] : [];
       main = { headline: titleLosses.length ? `${team(winner)} won. ${join(titleLosses.map((row) => entryPossessive(row.entryId)))} championship ${titleLosses.length === 1 ? "pick is" : "picks are"} out.` : `${team(winner)} won. ${who} earned ${a.subject.gamePointsEarned} points.`,
-        body: lost.subject.lostPicks.length ? `The result cost ${possessive} bracket ${lost.subject.futureCeilingLost} points that had been possible from later ${team(lost.loserTeamId)} wins.` : "" };
+        body: "" };
       if (allowGroup) for (const rival of [...(lost.rivals ?? [])].filter((row) => row.futureCeilingLost > 0).sort((a, b) => b.futureCeilingLost - a.futureCeilingLost).slice(0, 2))
         recap.push(`${entry(rival.entryId)} lost ${rival.futureCeilingLost} possible points from later ${team(lost.loserTeamId)} picks.`);
       if (allowGroup) {
@@ -138,5 +143,6 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
   }
   return { significance, phase, main, supports, recap, championship,
     showOutcomes,
+    highlightedTeamId: official ? a.officialWinner : phase === "live" || phase === "provider_final" ? apparentWinner : null,
     finalPosition: allowGroup && a.tournamentComplete ? a.finalStandings?.find((row) => row.isSubject) ?? null : null };
 }

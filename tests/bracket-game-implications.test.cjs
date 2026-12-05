@@ -66,12 +66,19 @@ test('unresolved participants give conditional exposure without an invented matc
   assert.deepEqual(result.exposure.map(row => row.teamId), ['A', 'B', 'C', 'D']);
   assert.equal(result.exposure.find(row => row.teamId === 'C').immediatePointsIfWinner, 17);
 });
-test('official final is a single actual impact, retaining opportunities eliminated even after later finals', () => {
+test('official final retains both pre-result paths despite an incompatible later final', () => {
   const result = analyze({ results: { left: 'B', right: 'C', final: 'C' } });
-  assert.equal(result.outcomes.length, 1);
-  assert.equal(result.outcomes[0].confirmed, true);
-  assert.equal(result.outcomes[0].teamId, 'B');
-  assert.equal(result.outcomes[0].rivals[0].futureCeilingLost, 31);
+  assert.equal(result.outcomes.length, 2);
+  const confirmed = result.outcomes.find(row => row.confirmed);
+  const alternate = result.outcomes.find(row => !row.confirmed);
+  assert.equal(confirmed.teamId, 'B');
+  assert.equal(confirmed.rivals[0].futureCeilingLost, 31);
+  assert.equal(alternate.teamId, 'A');
+  assert.equal(alternate.rivals[0].immediatePoints, 7);
+  assert.equal(result.exposure.find(row => row.teamId === 'A').rivalExposure[0].futurePicks[0].points, 31);
+  assert.equal(result.exposure.find(row => row.teamId === 'A').rivalExposure[0].currentFuturePoints, 0);
+  const earlier = analyze({ results: { left: 'B', right: 'C' } });
+  assert.deepEqual(result.outcomes, earlier.outcomes);
   assert.equal(result.exposure.find(row => row.teamId === 'A').championEntries[0].alive, false);
   assert.equal(result.subject.pointsEarned, 20);
 });
@@ -271,7 +278,7 @@ test('persisted results alone confirm advancement, never provider metadata or a 
   assert.equal(pending.analysis.outcomes.length, 2);
   tables.bracket_games[0].status = 'final'; tables.bracket_games[0].winner_team_id = 'A';
   const final = await getBracketGameImplications(user, 'contest1', { entryId: 1, gameId: 'left' });
-  assert.equal(final.analysis.outcomes.length, 1);
+  assert.equal(final.analysis.outcomes.filter(row => row.confirmed).length, 1);
   assert.equal(final.analysis.subject.gamePointsEarned, 3);
   assert.notEqual(final.freshness.resultsVersion, pending.freshness.resultsVersion);
 });

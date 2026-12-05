@@ -132,6 +132,30 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                   {narrative.story?.main.body ? <p className="mt-2">{narrative.story.main.body}</p> : null}
                   {selected.snapshotStatus === "draft" ? <p className="mt-1 text-xs text-slate-500">Private draft · current contest rules</p> : null}
                 </header>
+                {narrative.story?.showOutcomes ? <section aria-label="Possible outcomes" className="grid gap-3 sm:grid-cols-2">
+                  {narrative.cards.map((card) => {
+                    const state = {
+                      hypothetical: { label: "", tone: "border-slate-200 bg-slate-50", points: "Possible points this game" },
+                      leading: { label: "Currently leading", tone: "border-sky-300 bg-sky-50", points: "Possible points this game" },
+                      pending: { label: "Reported winner", tone: "border-amber-300 bg-amber-50", points: "Points pending confirmation" },
+                      confirmed: { label: "Official result", tone: "border-emerald-300 bg-emerald-50", points: "Points earned this game" },
+                      alternate: { label: "What could have been", tone: "border-dashed border-slate-300 bg-white text-slate-500", points: "Points that would have been earned" },
+                    }[card.state];
+                    return <article key={card.teamId} data-outcome-state={card.state} className={`rounded-xl border p-3 ${state.tone}`}>
+                      <p className="min-h-4 text-[10px] font-bold uppercase tracking-wide">{state.label}</p>
+                      <h3 className="font-bold">{card.title}</h3>
+                      <dl className="mt-2 flex items-baseline justify-between gap-2">
+                        <dt className="text-xs font-semibold">{state.points}</dt>
+                        <dd className={`text-2xl font-black tabular-nums ${card.state === "confirmed" && card.points > 0 ? "text-emerald-800" : ""}`}>{card.points}</dd>
+                      </dl>
+                      {narrative.cards.some((outcome) => outcome.futureKept > 0 || outcome.futureLost > 0) ?
+                        <dl aria-label={card.state === "confirmed" ? "Later scoring potential at the result" : "Later scoring potential"} className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs">
+                          <div className="flex justify-between gap-2"><dt>{card.state === "confirmed" ? "Later points kept possible at the result" : "Later points kept possible"}</dt><dd className="font-bold tabular-nums">{card.futureKept}</dd></div>
+                          <div className="flex justify-between gap-2"><dt>Later potential lost</dt><dd className={`font-bold tabular-nums ${card.futureLost > 0 && card.state !== "alternate" ? "text-amber-800" : ""}`}>{card.futureLost}</dd></div>
+                        </dl> : null}
+                    </article>;
+                  })}
+                </section> : null}
                 {narrative.story?.championship ? <section aria-label="Championship recap" className="rounded-xl border border-sky-200 bg-sky-50 p-4">
                   <p className="text-xs font-black uppercase tracking-widest text-sky-700">National champions</p>
                   <p className="mt-1 text-2xl font-black text-slate-950">{narrative.story.championship.champion}</p>
@@ -139,19 +163,6 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                   {narrative.story.championship.score ? <p className="mt-1 font-bold">Final scoreboard: {narrative.story.championship.score}</p> : null}
                 </section> : null}
                 {narrative.story?.supports.length ? <div className="space-y-3 border-l-2 border-sky-200 pl-3">{narrative.story.supports.map((line) => <div key={line.id}><p className="font-bold text-slate-950">{line.headline}</p>{line.body ? <p className="mt-1 text-xs">{line.body}</p> : null}</div>)}</div> : null}
-                {narrative.story?.showOutcomes && narrative.cards.length ? <div className="grid gap-3 sm:grid-cols-2" aria-label="Possible outcomes">
-                  {narrative.cards.map((card) => <article key={card.teamId} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <h3 className="font-bold text-slate-950">{card.title}</h3>
-                    <dl className="mt-2 flex items-baseline justify-between gap-2">
-                      <dt className="text-xs font-semibold text-slate-600">Points this game</dt>
-                      <dd className={`text-2xl font-black tabular-nums ${card.points > 0 ? "text-emerald-800" : "text-slate-600"}`}>{card.points}</dd>
-                    </dl>
-                    {card.futureKept > 0 || card.futureLost > 0 ? <dl className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs">
-                      {card.futureKept > 0 ? <div className="flex justify-between gap-2"><dt>Later points kept possible</dt><dd className="font-bold tabular-nums text-slate-800">{card.futureKept}</dd></div> : null}
-                      {card.futureLost > 0 ? <div className="flex justify-between gap-2"><dt>Later potential lost</dt><dd className="font-bold tabular-nums text-amber-800">{card.futureLost}</dd></div> : null}
-                    </dl> : null}
-                  </article>)}
-                </div> : null}
                 {narrative.story?.recap.length ? <section aria-label="Confirmed contest recap" className="space-y-2 border-t border-slate-200 pt-3">{narrative.story.recap.map((line) => <p key={line}>{line}</p>)}</section> : null}
                 {narrative.privacy ? <p className="text-xs text-slate-500">{narrative.privacy}</p> : null}
                 <p className="text-[10px] text-slate-400">Official results checked {new Date(data.freshness.readAt).toLocaleTimeString()}.</p>

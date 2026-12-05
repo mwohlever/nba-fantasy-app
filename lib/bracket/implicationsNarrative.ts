@@ -63,19 +63,30 @@ export function gameImplicationsNarrative(data: ImplicationsResponse, provider?:
     : providerStatus === "post" ? "Final on the scoreboard; official advancement is still pending. The possibilities below aren’t confirmed yet."
       : providerStatus === "in" ? "The score is live. These possibilities aren’t confirmed until the official winner is saved."
         : !analysis.matchupConfirmed ? "The matchup isn’t set yet. These possibilities depend on each team reaching this game." : null;
-  const cards = analysis.matchupConfirmed ? analysis.outcomes.map((row) => ({
-    teamId: row.teamId, title: official ? `${name(row.teamId)} won` : `If ${name(row.teamId)} wins`,
-    points: row.subject.immediatePoints,
-    futureKept: analysis.exposure.find((exposure) => exposure.teamId === row.teamId)?.futurePicks.reduce((sum, pick) => sum + pick.points, 0) ?? 0,
-    futureLost: row.subject.futureCeilingLost,
-    award: `${who} ${official ? "earned" : own ? "earn" : "earns"} ${row.subject.immediatePoints} points`,
-    rivalAwards: (row.rivals ?? []).filter((entry) => entry.immediatePoints > 0 && entry.immediatePoints !== row.subject.immediatePoints)
-      .map((entry) => `${entryName(entry.entryId, entry.label)} ${official ? "earned" : "earns"} ${entry.immediatePoints} points.`),
-    consequences: row.subject.lostPicks.length ? [`${official ? "That ended" : "That would end"} ${possessive} ${name(row.loserTeamId)} picks in the ${join(row.subject.lostPicks.map((pick) => roundName(pick.roundKey)))} (${row.subject.futureCeilingLost} possible points ${official ? "lost" : "at risk"} from later wins).`] : [],
-    rivals: (row.rivals ?? []).filter((entry) => entry.lostPicks.length).map((entry) =>
-      `${entryName(entry.entryId, entry.label)} ${official ? "had" : "has"} ${name(row.loserTeamId)} reaching the ${join(entry.lostPicks.map((pick) => roundName(pick.roundKey)))}. ${official ? "The win knocked out" : `${name(row.teamId)} winning would knock out`} those picks (${entry.futureCeilingLost} points).`),
-  })) : analysis.exposure.filter((row) => row.pickedHere || row.futurePicks.length).map((row) => ({
-    teamId: row.teamId, title: `If ${name(row.teamId)} reaches this game and wins`, points: row.immediatePointsIfWinner,
+  const story = gameStory(data, provider);
+  const cards = analysis.matchupConfirmed ? analysis.outcomes.map((row) => {
+    const confirmed = row.confirmed;
+    const alternate = official && !confirmed;
+    const highlighted = story?.highlightedTeamId === row.teamId;
+    const points = confirmed ? analysis.subject.gamePointsEarned : row.subject.immediatePoints;
+    const state = confirmed ? "confirmed" : alternate ? "alternate" : highlighted && story?.phase === "provider_final" ? "pending"
+      : highlighted && story?.phase === "live" ? "leading" : "hypothetical";
+    return {
+      teamId: row.teamId,
+      title: confirmed ? `${name(row.teamId)} won` : alternate ? `If ${name(row.teamId)} had won` : `If ${name(row.teamId)} wins`,
+      state,
+      points,
+      futureKept: analysis.exposure.find((exposure) => exposure.teamId === row.teamId)?.futurePicks.reduce((sum, pick) => sum + pick.points, 0) ?? 0,
+      futureLost: row.subject.futureCeilingLost,
+      award: `${who} ${confirmed ? "earned" : alternate ? "would have earned" : own ? "earn" : "earns"} ${points} points`,
+      rivalAwards: (row.rivals ?? []).filter((entry) => entry.immediatePoints > 0 && entry.immediatePoints !== points)
+        .map((entry) => `${entryName(entry.entryId, entry.label)} ${confirmed ? "earned" : alternate ? "would have earned" : "earns"} ${entry.immediatePoints} points.`),
+      consequences: row.subject.lostPicks.length ? [`${confirmed ? "That ended" : "That would end"} ${possessive} ${name(row.loserTeamId)} picks in the ${join(row.subject.lostPicks.map((pick) => roundName(pick.roundKey)))} (${row.subject.futureCeilingLost} possible points ${confirmed ? "lost" : "at risk"} from later wins).`] : [],
+      rivals: (row.rivals ?? []).filter((entry) => entry.lostPicks.length).map((entry) =>
+        `${entryName(entry.entryId, entry.label)} ${official ? "had" : "has"} ${name(row.loserTeamId)} reaching the ${join(entry.lostPicks.map((pick) => roundName(pick.roundKey)))}. ${confirmed ? "The win knocked out" : `${name(row.teamId)} winning would knock out`} those picks (${entry.futureCeilingLost} points).`),
+    } as const;
+  }) : analysis.exposure.filter((row) => row.pickedHere || row.futurePicks.length).map((row) => ({
+    teamId: row.teamId, state: "hypothetical" as const, title: `If ${name(row.teamId)} reaches this game and wins`, points: row.immediatePointsIfWinner,
     futureKept: row.futurePicks.reduce((sum, pick) => sum + pick.points, 0), futureLost: 0,
     award: `${who} ${own ? "earn" : "earns"} ${row.immediatePointsIfWinner} points`,
     rivalAwards: [],
@@ -104,6 +115,6 @@ export function gameImplicationsNarrative(data: ImplicationsResponse, provider?:
   const comparison = !official && analysis.matchupConfirmed && agreements.length && analysis.subject.pick
     ? `${join([who, ...agreements.map((entry) => entryName(entry.entryId, entry.label))])} agree on ${name(analysis.subject.pick)}.${conflicts.length ? ` ${join(conflicts)}.` : ""}` : null;
   // Legacy fact/copy fields remain available to existing consumers; the editorial UI uses story.
-  return { story: gameStory(data, provider), headline, context, pathText, stakes, cards, notes: [...new Set(notes)], consensus, comparison,
+  return { story, headline, context, pathText, stakes, cards, notes: [...new Set(notes)], consensus, comparison,
     privacy: data.poolState === "pre_lock" ? "Other brackets will be available once the contest locks." : data.poolState === "freezing" ? "Other brackets are still being finalized. Group comparisons will appear when they’re ready." : null };
 }

@@ -24,7 +24,8 @@ export function deriveGameImplications(input: {
       (source.gameId === gameId || descendants.has(source.gameId)))) descendants.add(node.id);
   }
   const winner = results[gameId] ?? null;
-  // Reconstruct the opportunities at this result, even when later rounds have finished.
+  // Both outcomes use the same pre-result path. Descendant finals depend on the
+  // result being compared and cannot determine its historical scoring potential.
   const before: BracketResults = winner ? Object.fromEntries(Object.entries(results)
     .filter(([id]) => id !== gameId && !descendants.has(id))) : { ...results };
   const participants = resolveBracketGame(topology, gameId, before).teamIds;
@@ -78,7 +79,7 @@ export function deriveGameImplications(input: {
       return next ? { gameId: next.id, roundKey: next.roundKey, teamId: subject.picks[next.id]! } : null;
     })() : null,
   }));
-  const outcomes = matchupConfirmed ? (winner ? [winner] : eligible).map((teamId) => {
+  const outcomes = matchupConfirmed ? eligible.map((teamId) => {
     const loserTeamId = participants.find((id) => id !== teamId)!;
     const impacts = cohort.map((entry, index) => {
       const lostPicks = futurePicks(index, loserTeamId);
@@ -86,7 +87,7 @@ export function deriveGameImplications(input: {
       return { entryId: entry.id, label: entry.label, immediatePoints, lostPicks,
         futureCeilingLost: lostPicks.reduce((sum, row) => sum + row.points, 0) };
     });
-    return { teamId, loserTeamId, confirmed: Boolean(winner), subject: impacts[0],
+    return { teamId, loserTeamId, confirmed: winner === teamId, subject: impacts[0],
       rivals: rivals === null ? null : impacts.slice(1).map((impact) => ({ ...impact,
         immediateDifference: impacts[0].immediatePoints - impact.immediatePoints })),
       sameImmediatePoints: rivals === null ? null : impacts.slice(1).every((row) => row.immediatePoints === impacts[0].immediatePoints),

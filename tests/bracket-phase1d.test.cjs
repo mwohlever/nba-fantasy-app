@@ -20,7 +20,7 @@ test('consensus with a real later split is distinct from a low-impact game', () 
   assert.match(together.main.body, /part ways.*semifinal/);
   assert.equal(low.significance.primary.kind, 'low_impact');
   assert.equal(low.supports.length, 0);
-  assert.equal(low.showOutcomes, false);
+  assert.equal(low.showOutcomes, true);
   assert.doesNotMatch(low.main.body, /next round|part ways|championship/);
 });
 test('unique championship threat outranks obvious current-game points and overlapping facts', () => {
@@ -73,7 +73,7 @@ test('live lead and provider final are conditional; refreshed scores are ID-matc
   const pending = gameStory(sim.simulationResponse(final, gameId, { entryId: 2 }), sim.simulationMatchup(final, gameId).provider);
   assert.match(pending.main.headline, /Jordan’s championship pick is in trouble/);
   assert.match(pending.main.body, /If the result is confirmed/);
-  assert.equal(pending.showOutcomes, false);
+  assert.equal(pending.showOutcomes, true);
   assert.equal(pending.championship, null);
   const updated = refreshedBracketProvider(liveProvider, { header: { competitions: [{ status: { type: { state: 'in' } }, competitors: [
     { id: 'sim-team-8', score: '21' }, { id: 'sim-team-9', score: '10' }, { id: 'foreign', score: '99' },
@@ -87,8 +87,8 @@ test('official first-round elimination uses lost points, excluding current and a
   const { data } = setup('upset');
   const story = gameStory(data);
   assert.equal(story.phase, 'official');
-  assert.equal(story.showOutcomes, false);
-  assert.match(story.main.body, /140 points that had been possible from later River Rebels wins/);
+  assert.equal(story.showOutcomes, true);
+  assert.equal(data.analysis.outcomes.find(row => row.confirmed).subject.futureCeilingLost, 140);
   assert.doesNotMatch(JSON.stringify(story), /140 points are still available|If that holds|would be gone/);
   assert.equal(data.analysis.entryStates.find(row => row.entryId === 2).championStatus, 'eliminated');
 });
@@ -96,8 +96,7 @@ test('quarterfinal loss removes only semifinal/championship opportunities, while
   let state = sim.transitionSimulation(sim.initialSimulationState(), 'r1-1', 'official_final', 'sim-team-8');
   state = sim.transitionSimulation(state, 'qf-1', 'official_final', 'sim-team-1');
   const data = sim.simulationResponse(state, 'qf-1', { entryId: 2 });
-  assert.equal(data.analysis.outcomes[0].subject.futureCeilingLost, 120);
-  assert.match(gameStory(data).main.body, /120 points that had been possible/);
+  assert.equal(data.analysis.outcomes.find(row => row.confirmed).subject.futureCeilingLost, 120);
   const viewed = sim.simulationResponse(state, 'qf-1', { entryId: 4 });
   assert.equal(viewed.analysis.subject.gamePointsEarned, 20);
   let unexpected = sim.transitionSimulation(sim.initialSimulationState(), 'r1-1', 'official_final', 'sim-team-9');

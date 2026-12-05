@@ -34,8 +34,8 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
         assert.equal(await header.getAttribute('data-story-kind'), kind);
         kinds.add(kind); headlines.add(await headline.innerText());
         if (id === 'quiet') {
-          assert.equal(await page.getByRole('region', { name: 'Possible outcomes' }).count(), 0);
-          assert.equal(await page.locator('[data-bracket-implications] article').count(), 0);
+          assert.equal(await page.getByRole('region', { name: 'Possible outcomes' }).count(), 1);
+          assert.equal(await page.locator('[data-bracket-implications] article').count(), 2);
         }
         if (id === 'unanimous') assert.match(await page.locator('[data-bracket-implications]').innerText(), /picks part ways.*semifinal/);
         if (id === 'championship') assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /finished.*#|shared first place/);
@@ -43,7 +43,7 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
       assert.ok(kinds.size >= 6); assert.equal(headlines.size, cases.length);
       await page.getByRole('region', { name: 'Championship recap' }).waitFor();
       assert.match(await page.locator('[data-bracket-implications]').innerText(), /Runner-up: Summit Eagles.*You finished tied #3.*Casey and Taylor shared first place/s);
-      assert.equal(await page.locator('[data-bracket-implications] article').count(), 0);
+      assert.equal(await page.locator('[data-bracket-implications] article').count(), 2);
       await page.getByRole('combobox', { name: 'Simulation winner', exact: true }).selectOption('sim-team-1');
       await headline.filter({ hasText: 'Summit Eagles are national champions.' }).waitFor();
       assert.match(await page.locator('[data-bracket-implications]').innerText(), /You picked the champion and earned 80 championship points.*You finished tied #1/s);
@@ -62,7 +62,7 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
       assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /Jordan earned|lost 140 possible/);
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('official_final');
       await headline.filter({ hasText: 'Lake Lions won. Jordan’s championship pick is out.' }).waitFor();
-      assert.match(await page.locator('[data-bracket-implications]').innerText(), /140 points that had been possible/);
+      assert.match(await page.locator('[data-outcome-state=confirmed]').innerText(), /Later potential lost\s+140/);
       assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /140 points are still available|If Lake Lions wins/);
       await page.screenshot({ path: `/tmp/bracket-phase1d-aftermath-${width}.png`, fullPage: true });
       await scenario.selectOption('complete');
