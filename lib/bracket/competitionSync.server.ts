@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { fetchBracketPostseasonEvents } from "@/lib/providers/ncaa";
 import { effectiveBracketLockAt, shouldFreezeBracketEntry } from "./lifecycle";
 import { bracketTopologyFromRows } from "./persistence";
+import { bracketScoringPending } from "./resultReadiness";
 import { bracketProviderParticipantsMatch, decideBracketResultPromotion } from "./resultPromotion";
 import { bracketResultsFromOfficialGames, validateBracketResults } from "./scoring";
 import { recomputeFrozenBracketEntriesForCompetition } from "./scoring.server";
@@ -25,7 +26,7 @@ const supported = new Set([
 ]);
 
 /** Sync one global competition. No HTTP, user session, or active Group is needed. */
-export async function syncBracketCompetitionResults(competitionId: number) {
+export async function syncBracketCompetitionResults(competitionId: number, scoringOnly = false) {
   if (!Number.isSafeInteger(competitionId) || competitionId <= 0)
     throw new Error("A valid Bracket competition ID is required.");
   const competitionResponse = await supabaseAdmin.from("bracket_competitions")
@@ -54,11 +55,42 @@ export async function syncBracketCompetitionResults(competitionId: number) {
   })));
   validateBracketResults(topology, results);
 
+  const pendingRecompute = new Set(games.filter((game) =>
+    bracketScoringPending(game.status, game.winner_team_id, game.metadata)));
+
+  async function recomputePending() {
+    if (!pendingRecompute.size) return;
+    await recomputeFrozenBracketEntriesForCompetition(competitionId);
+    for (const game of pendingRecompute) {
+      const metadata = { ...game.metadata, bracket_scoring_synced_winner: game.winner_team_id };
+      const marker = await supabaseAdmin.from("bracket_games").update({ metadata })
+        .eq("id", game.id).eq("competition_id", competitionId)
+        .eq("status", "final").eq("winner_team_id", game.winner_team_id).select("id");
+      if (marker.error || !marker.data?.length) throw new Error(`Failed to mark Bracket scoring for game ${game.id}.`);
+      game.metadata = metadata;
+      pendingRecompute.delete(game);
+    }
+  }
+
   async function freezeEntries(contestIds: string[], providerStarted = false) {
     if (!contestIds.length) return 0;
     const entries = await supabaseAdmin.from("bracket_entries").select("id")
       .eq("competition_id", competitionId).in("contest_id", contestIds).is("locked_at", null);
     if (entries.error) throw new Error(`Failed to load Bracket freeze cohort: ${entries.error.message}`);
+    // Mark work durably before freezing. A retry must still find work if every
+    // game is already scored and the worker stops after creating fresh snapshots.
+    const scoredFinal = !pendingRecompute.size && entries.data?.length
+      ? games.find((game) => game.status === "final" && game.winner_team_id) : undefined;
+    if (scoredFinal) {
+      const metadata = { ...scoredFinal.metadata };
+      delete metadata.bracket_scoring_synced_winner;
+      const marker = await supabaseAdmin.from("bracket_games").update({ metadata })
+        .eq("id", scoredFinal.id).eq("competition_id", competitionId)
+        .eq("status", "final").eq("winner_team_id", scoredFinal.winner_team_id).select("id");
+      if (marker.error || !marker.data?.length) throw new Error(`Failed to queue scoring for game ${scoredFinal.id}.`);
+      scoredFinal.metadata = metadata;
+      pendingRecompute.add(scoredFinal);
+    }
     for (const entry of entries.data ?? []) {
       const freeze = await supabaseAdmin.rpc("freeze_bracket_entry", {
         p_entry_id: entry.id, ...(providerStarted ? { p_provider_started: true } : {}),
@@ -77,11 +109,14 @@ export async function syncBracketCompetitionResults(competitionId: number) {
   // Scheduled locks are independent of ESPN availability.
   let frozen = await freezeEntries(scheduledLockIds);
 
-  if (competition.instance_key?.startsWith("test-")) {
+  const recoveredScoring = pendingRecompute.size > 0;
+  await recomputePending();
+
+  if (scoringOnly || competition.instance_key?.startsWith("test-")) {
     return { promoted: 0, liveUpdated: 0, skipped: 0, conflicts: 0, frozen, unsupported: false };
   }
 
-  const events = await fetchBracketPostseasonEvents({
+  const events = recoveredScoring && games.every((game) => game.status === "final") ? [] : await fetchBracketPostseasonEvents({
     season: competition.season, sportKey: competition.sport_key, formatKey: competition.format_key,
   });
   const eventCounts = new Map<string, number>();
@@ -112,12 +147,6 @@ export async function syncBracketCompetitionResults(competitionId: number) {
   let liveUpdated = 0;
   let skipped = 0;
   let conflicts = 0;
-  // A failed scoring pass must remain retryable even if ESPN is unavailable
-  // on the next call. The persisted official final is sufficient to rescore.
-  const pendingRecompute: GameRow[] = games.filter((game) =>
-    game.status === "final" && game.winner_team_id &&
-    game.metadata?.bracket_scoring_synced_winner !== game.winner_team_id,
-  );
   for (const game of games) {
     const eventId = game.provider_event_id;
     if (!eventId) continue;
@@ -153,7 +182,7 @@ export async function syncBracketCompetitionResults(competitionId: number) {
       game.winner_team_id = decision.winnerTeamId;
       game.metadata = metadata;
       results[game.game_key] = decision.winnerTeamId;
-      pendingRecompute.push(game);
+      pendingRecompute.add(game);
       promoted++;
       continue;
     }
@@ -172,16 +201,6 @@ export async function syncBracketCompetitionResults(competitionId: number) {
     skipped++;
   }
 
-  // Newly frozen entries need scoring even if a final was promoted earlier.
-  if (pendingRecompute.length || (frozen > 0 && Object.keys(results).length > 0)) {
-    await recomputeFrozenBracketEntriesForCompetition(competitionId);
-    for (const game of pendingRecompute) {
-      const marker = await supabaseAdmin.from("bracket_games")
-        .update({ metadata: { ...game.metadata, bracket_scoring_synced_winner: game.winner_team_id } })
-        .eq("id", game.id).eq("competition_id", competitionId)
-        .eq("status", "final").eq("winner_team_id", game.winner_team_id).select("id");
-      if (marker.error || !marker.data?.length) throw new Error(`Failed to mark Bracket scoring for game ${game.id}.`);
-    }
-  }
+  await recomputePending();
   return { promoted, liveUpdated, skipped, conflicts, frozen, unsupported: false };
 }

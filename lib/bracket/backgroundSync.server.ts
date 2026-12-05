@@ -2,6 +2,7 @@ import "server-only";
 
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { bracketSyncErrorMessage } from "./backgroundSyncSafety";
+import { bracketScoringPending } from "./resultReadiness";
 import { syncBracketCompetitionResults } from "./competitionSync.server";
 
 export type SyncSummary = NonNullable<Awaited<ReturnType<typeof syncBracketCompetitionResults>>>;
@@ -27,8 +28,7 @@ export function bracketCompetitionNeedsSync(competition: Competition, games: Gam
   if (!new Set(["setup", "open", "in_progress", "final"]).has(competition.status)) return false;
   const activeContest = contests.some((contest) => contest.status !== "final");
   const unresolved = games.some((game) => game.status !== "final" || !game.winner_team_id);
-  const scoringPending = games.some((game) => game.status === "final" && game.winner_team_id &&
-    game.metadata?.bracket_scoring_synced_winner !== game.winner_team_id);
+  const scoringPending = games.some((game) => bracketScoringPending(game.status, game.winner_team_id, game.metadata));
   if (!unresolved && !scoringPending) return false;
   if (!activeContest && competition.status !== "final" && !scoringPending) return false;
   const gameDates = games.map((game) => game.scheduled_at && Date.parse(game.scheduled_at)).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
@@ -78,12 +78,12 @@ async function finish(competitionId: number, token: string, succeeded: boolean, 
 }
 
 /** Shared by the browser's authenticated manual route and the unattended worker. */
-export async function syncClaimedBracketCompetition(competitionId: number, ignoreRetry = false) {
+export async function syncClaimedBracketCompetition(competitionId: number, ignoreRetry = false, scoringOnly = false) {
   const claimResult = await claim(competitionId, ignoreRetry);
   if (claimResult.state !== "claimed") return { state: claimResult.state };
   const { token, recovered } = claimResult;
   try {
-    const result = await syncBracketCompetitionResults(competitionId);
+    const result = await syncBracketCompetitionResults(competitionId, scoringOnly);
     if (!result || result.unsupported) throw new Error("Competition is missing or unsupported.");
     const summary = compactSummary(result);
     await finish(competitionId, token, true, summary);

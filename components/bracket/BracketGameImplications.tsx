@@ -129,7 +129,7 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
             : !narrative ? <p className="text-slate-600">{selected.entrantName}’s locked picks are still being finalized. <button className="font-bold underline" onClick={refresh}>Refresh</button></p>
               : <>
                 <header data-story-kind={narrative.story?.significance.primary.kind}>
-                  <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-sky-700">{narrative.story?.phase === "official" ? "The aftermath" : narrative.story?.phase === "live" ? "As it stands" : narrative.story?.phase === "provider_final" ? "Updating brackets" : "Why this game matters"}</p>
+                  <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-sky-700">{data.game?.scoringPending ? "Updating brackets" : narrative.story?.phase === "official" ? "The aftermath" : narrative.story?.phase === "live" ? "As it stands" : narrative.story?.phase === "provider_final" ? "Updating brackets" : "Why this game matters"}</p>
                   <h2 className="text-xl font-black leading-snug text-slate-950">{competition?.headline ?? narrative.story?.main.headline}</h2>
                   {!competition?.headline && narrative.story?.main.body ? <p className="mt-2">{narrative.story.main.body}</p> : null}
                   {selected.snapshotStatus === "draft" ? <p className="mt-1 text-xs text-slate-500">Private draft · current contest rules</p> : null}

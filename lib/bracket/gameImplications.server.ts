@@ -6,6 +6,7 @@ import { bracketInsightVisibility } from "./insights";
 import { bracketContestLockContext, type BracketContestLockContext } from "./lifecycle";
 import { bracketTopologyFromRows } from "./persistence";
 import { bracketResultsFromOfficialGames, bracketScoringRulesFromSnapshot, scoreBracket } from "./scoring";
+import { bracketScoringPending } from "./resultReadiness";
 import { officialBracketGameScore, officialChampionshipTotal } from "./ranking";
 import { analyzeCompetitionScenarios, analyzeUpcomingCompetitionScenarios, type CompetitionScenarios } from "./competitionScenarios";
 import { deriveGameImplications, type GameImplications } from "./gameImplications";
@@ -24,7 +25,7 @@ export type ImplicationsResponse = {
   subject: ImplicationSubject | null; poolState: "pre_lock" | "freezing" | "available";
   contestLock: BracketContestLockContext;
   readiness: "selection_required" | "snapshot_pending" | "field_pending" | "available";
-  game: { gameId: string; bracketGameId: number; providerEventId: string | null; officialStatus: string; officialWinner: string | null; officialChampionshipScore?: { homeTeamId: string; awayTeamId: string; homeScore: number; awayScore: number } } | null;
+  game: { gameId: string; bracketGameId: number; providerEventId: string | null; officialStatus: string; officialWinner: string | null; scoringPending?: boolean; officialChampionshipScore?: { homeTeamId: string; awayTeamId: string; homeScore: number; awayScore: number } } | null;
   watchGames?: WatchGame[];
   competitionScenarios?: CompetitionScenarios | null;
   analysis: GameImplications | null; teamNames: Record<string, string>;
@@ -102,6 +103,7 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     const score = row.roundKey === "championship" ? officialBracketGameScore(row) : null;
     return {
       gameId: row.gameKey, bracketGameId: row.id, providerEventId: row.providerEventId, officialStatus: row.status,
+      scoringPending: bracketScoringPending(row.status, row.winnerTeamId, row.metadata),
       officialWinner: row.status === "final" ? row.winnerTeamId : null,
       ...(score ? { officialChampionshipScore: score } : {}),
     };
@@ -112,7 +114,7 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     game: game ? gameSummary(game) : null,
     analysis: null, teamNames: Object.fromEntries(detail.teams.map((team) => [team.providerTeamId, team.displayName])),
     freshness: { readAt: new Date().toISOString(), topologyVersion: detail.competition.topologyVersion,
-      resultsVersion: JSON.stringify(detail.games.map((row) => [row.gameKey, row.status, row.winnerTeamId, row.metadata?.bracket_official_result])) },
+      resultsVersion: JSON.stringify(detail.games.map((row) => [row.gameKey, row.status, row.winnerTeamId, row.metadata?.bracket_official_result, row.metadata?.bracket_scoring_synced_winner])) },
   };
   if (detail.competition.status === "setup" && detail.teams.length !== 12) {
     if (subject && (game || request.watch)) result.readiness = "field_pending";

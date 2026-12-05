@@ -24,6 +24,7 @@ let writes;
 let freezes;
 let recomputes;
 let failRecompute;
+let failProvider;
 let authorizedDetail;
 
 function query(table) {
@@ -44,6 +45,8 @@ function query(table) {
     in: (field, values) => { filters.push((row) => values.includes(row[field])); return chain; },
     order: () => chain,
     update: (value) => { patch = value; return chain; },
+    insert: (value) => { db[table].push({ id: String(db[table].length + 1), ...value }); return chain; },
+    single: async () => ({ data: run().data.at(-1), error: null }),
     maybeSingle: async () => { const result = run(); return { data: result.data[0] ?? null, error: null }; },
     then: (resolve, reject) => Promise.resolve(run()).then(resolve, reject),
   };
@@ -52,6 +55,9 @@ function query(table) {
 const admin = {
   from: query,
   rpc: async (name, args) => {
+    if (name === "claim_bracket_sync") return { data: { state: "claimed", token: "test-lease", recovered: false }, error: null };
+    if (name === "finish_bracket_sync") return { data: true, error: null };
+    if (name === "prune_bracket_sync_runs") return { data: 0, error: null };
     assert.equal(name, "freeze_bracket_entry");
     const entry = db.bracket_entries.find((row) => row.id === args.p_entry_id);
     assert.ok(entry);
@@ -62,12 +68,13 @@ const admin = {
 Module._load = function (request, parent, isMain) {
   if (request === "server-only") return {};
   if (request === "./challenge.server") return { getBracketChallengeDetail: async () => authorizedDetail };
-  if (request === "@/lib/providers/ncaa") return { fetchBracketPostseasonEvents: async (competition) => { providerCalls.push(competition); return providerEvents; } };
+  if (request === "@/lib/providers/ncaa") return { fetchBracketPostseasonEvents: async (competition) => { providerCalls.push(competition); if (failProvider) throw new Error("ESPN unavailable"); return providerEvents; } };
   if (request === "./scoring.server") return { recomputeFrozenBracketEntriesForCompetition: async (id) => { recomputes.push(id); if (failRecompute) throw new Error("Scoring interrupted"); } };
   if (request === "@/lib/supabaseAdmin") return { supabaseAdmin: admin };
   return originalLoad.call(this, request, parent, isMain);
 };
 const { syncBracketCompetitionResults } = require("../lib/bracket/competitionSync.server.ts");
+const { runBracketBackgroundSync } = require("../lib/bracket/backgroundSync.server.ts");
 const { syncBracketOfficialResults } = require("../lib/bracket/resultSync.server.ts");
 Module._load = originalLoad;
 
@@ -84,10 +91,10 @@ const event = (id, away, home, winner, status = "post", completed = true) => ({
   homeTeam: { id: home, winner: winner === home, score: winner === home ? 24 : 17 },
 });
 function reset() {
-  db = { bracket_competitions: [competition()], bracket_games: [game(10, "ff", "first_four", "A", "B", "event-ff")],
+  db = { bracket_sync_runs: [], bracket_competitions: [competition()], bracket_games: [game(10, "ff", "first_four", "A", "B", "event-ff")],
     bracket_contests: [{ id: "contest-1", competition_id: 1, status: "open", lock_at: null }],
     bracket_entries: [{ id: 100, competition_id: 1, contest_id: "contest-1", locked_at: null }] };
-  providerEvents = []; providerCalls = []; writes = []; freezes = []; recomputes = []; failRecompute = false;
+  providerEvents = []; providerCalls = []; writes = []; freezes = []; recomputes = []; failRecompute = false; failProvider = false;
   authorizedDetail = { competition: { id: 1 } };
 }
 
@@ -214,4 +221,37 @@ test("competition ID scopes reads and writes; unbound or duplicate provider even
   assert.equal(db.bracket_games[2].status, "scheduled");
   assert.equal(db.bracket_games[1].status, "scheduled");
   assert.ok(writes.every((write) => write.table !== "bracket_games"));
+});
+
+test("scheduled retries repair persisted scoring even if ESPN then throws", async () => {
+  reset();
+  db.bracket_competitions[0].status = "open";
+  db.bracket_games.push(game(20, "later", "round_of_64", "C", 10, "event-later"));
+  providerEvents = [event("event-ff", "A", "B", "A")];
+  failRecompute = true;
+  const first = await runBracketBackgroundSync(new Date("2026-12-19T02:00:00Z"));
+  assert.equal(first.failed, 1);
+  assert.equal(db.bracket_games[0].winner_team_id, "A");
+  assert.equal(db.bracket_games[0].metadata.bracket_scoring_synced_winner, undefined);
+
+  failRecompute = false;
+  failProvider = true;
+  const retry = await runBracketBackgroundSync(new Date("2026-12-19T02:05:00Z"));
+  assert.equal(retry.processed, 1);
+  assert.equal(db.bracket_games[0].metadata.bracket_scoring_synced_winner, "A");
+  assert.equal(db.bracket_games[1].winner_team_id, null);
+  assert.deepEqual(recomputes, [1, 1]);
+});
+
+test("scoring is durably queued before freezing a late snapshot against an already-scored final", async () => {
+  reset();
+  Object.assign(db.bracket_games[0], { status: "final", winner_team_id: "A", metadata: { bracket_scoring_synced_winner: "A" } });
+  failRecompute = true;
+  await assert.rejects(syncBracketCompetitionResults(1), /Scoring interrupted/);
+  assert.equal(db.bracket_entries[0].locked_at !== null, true);
+  assert.equal(db.bracket_games[0].metadata.bracket_scoring_synced_winner, undefined);
+  failRecompute = false;
+  failProvider = true;
+  await syncBracketCompetitionResults(1);
+  assert.equal(db.bracket_games[0].metadata.bracket_scoring_synced_winner, "A");
 });

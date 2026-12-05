@@ -2,7 +2,7 @@ import LiveScoreCard, {
   type LiveScoreGame,
 } from "@/components/live-scores/LiveScoreCard";
 
-import { bracketGameStatus } from "@/lib/bracket/gameCenter";
+import { bracketGameStatus, bracketScoreCardGame } from "@/lib/bracket/gameCenter";
 
 export type BracketLiveParticipant = {
   status: "resolved" | "unresolved";
@@ -21,6 +21,7 @@ export type BracketLiveScoreCardGame = {
   gameOrder: number;
   scheduledAt: string | null;
   officialStatus: string;
+  scoringPending?: boolean;
   site?: string | null;
   officialScore?: { homeTeamId: string; awayTeamId: string; homeScore: number; awayScore: number } | null;
   participants: {
@@ -33,8 +34,8 @@ export type BracketLiveScoreCardGame = {
   };
 };
 
-function scheduledLabel(scheduledAt: string | null, officialStatus: string) {
-  if (officialStatus === "final" || officialStatus === "in_progress") return bracketGameStatus(officialStatus);
+function scheduledLabel(scheduledAt: string | null, officialStatus: string, scoringPending?: boolean) {
+  if (officialStatus === "final" || officialStatus === "in_progress") return bracketGameStatus(officialStatus, undefined, scoringPending);
   if (scheduledAt) {
     return new Date(scheduledAt).toLocaleString([], {
       weekday: "short",
@@ -83,8 +84,8 @@ export default function BracketLiveScoreCard({
       <div className="space-y-1.5">
         {seeds.length ? <p className="px-1 text-[10px] font-black uppercase tracking-[0.12em] text-blue-200">CFP seeds · {seeds.join(" vs ")}</p> : null}
         <LiveScoreCard
-          game={game.provider.game}
-          statusLabel={game.provider.game.status === "pre" && game.officialStatus === "scheduled" ? undefined : bracketGameStatus(game.officialStatus, game.provider.game.status)}
+          game={bracketScoreCardGame(game.provider.game, game)}
+          statusLabel={game.provider.game.status === "pre" && game.officialStatus === "scheduled" ? undefined : bracketGameStatus(game.officialStatus, game.provider.game.status, game.scoringPending)}
           onClick={
             onOpenGameCenter
               ? () => onOpenGameCenter(game.provider.game!)
@@ -97,7 +98,7 @@ export default function BracketLiveScoreCard({
 
   return (
     <article className="rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2.5 shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2 text-[11px]"><span className="font-black uppercase tracking-wide text-blue-200">Game {game.gameOrder}</span><span className="text-right font-semibold text-slate-400">{scheduledLabel(game.scheduledAt, game.officialStatus)}</span></div>
+      <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2 text-[11px]"><span className="font-black uppercase tracking-wide text-blue-200">Game {game.gameOrder}</span><span className="text-right font-semibold text-slate-400">{scheduledLabel(game.scheduledAt, game.officialStatus, game.scoringPending)}</span></div>
       <div className="divide-y divide-slate-800"><ParticipantRow participant={game.participants.a} /><ParticipantRow participant={game.participants.b} /></div>
       {onOpenImplications ? <button type="button" className="mt-2 w-full border-t border-slate-800 pt-2 text-left text-xs font-bold text-blue-300" onClick={onOpenImplications}>View implications →</button> : null}
     </article>

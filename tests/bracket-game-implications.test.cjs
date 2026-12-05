@@ -416,3 +416,24 @@ test('watch selection is restricted to owned brackets in the authorized contest,
     assert.equal(await getBracketGameImplications(user, 'contest1', { watch: true }), null);
   }
 });
+
+test('one official final advances the matchup, removes the Watch card and exposes pending scoring', async () => {
+  setup();
+  for (const row of tables.bracket_games) row.provider_event_id = null;
+  tables.bracket_competition_teams = ['A', 'B', 'C', 'D'].map((id, seed) => ({
+    competition_id: 1, provider_team_id: id, seed: seed + 1, display_name: id,
+  }));
+  const before = await getBracketGameImplications(user, 'contest1', { watch: true });
+  assert.ok(before.watchGames.some(game => game.gameId === 'left'));
+  Object.assign(tables.bracket_games[0], { status: 'final', winner_team_id: 'A', metadata: {} });
+  const finished = await getBracketGameImplications(user, 'contest1', { entryId: 2, gameId: 'left' });
+  assert.equal(finished.game.scoringPending, true);
+  assert.equal(finished.game.officialWinner, 'A');
+  const next = await getBracketGameImplications(user, 'contest1', { entryId: 2, gameId: 'final' });
+  assert.ok(next.analysis.participants.includes('A'));
+  assert.ok(!(await getBracketGameImplications(user, 'contest1', { watch: true })).watchGames.some(game => game.gameId === 'left'));
+  tables.bracket_games[0].metadata.bracket_scoring_synced_winner = 'A';
+  const scored = await getBracketGameImplications(user, 'contest1', { entryId: 2, gameId: 'left' });
+  assert.equal(scored.game.scoringPending, false);
+  assert.notEqual(scored.freshness.resultsVersion, finished.freshness.resultsVersion);
+});

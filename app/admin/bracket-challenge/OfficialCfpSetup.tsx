@@ -14,7 +14,22 @@ const launchGroups = [
 const inputClass = "w-full rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-white";
 const buttonClass = "rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50";
 
-type Game = { key: string; round: string; sources: string[]; kickoff: string | null; site: string; eventId: string | null };
+type SavedResult = {
+  winner: string; updatedAt: string; updating: boolean;
+  teams: { id: string; name: string }[]; homeTeamId: string; homeScore: number | null; awayScore: number | null;
+};
+type Game = {
+  key: string; round: string; sources: string[]; kickoff: string | null; site: string; eventId: string | null;
+  binding?: { status: string; kickoffMismatch: boolean; kickoff?: string; matchup?: string } | null;
+  result?: SavedResult | null;
+};
+
+const bindingLabels: Record<string, string> = {
+  valid: "Teams match", unmapped: "No event ID saved", provider_unavailable: "ESPN is unavailable",
+  not_found: "Event not found on ESPN", duplicate: "ESPN returned more than one match for this ID",
+  identity_mismatch: "Teams do not match", bound_unresolved: "Event found · waiting for both teams",
+  partially_valid: "Known team matches · waiting for the other team",
+};
 type Setup = {
   competition: { id: number; status: string } | null;
   seeded?: number;
@@ -31,6 +46,7 @@ export default function OfficialCfpSetup() {
   const [fieldDirty, setFieldDirty] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [correction, setCorrection] = useState<{ key: string; updatedAt: string; homeTeamId: string; homeScore: string; awayScore: string } | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -40,8 +56,8 @@ export default function OfficialCfpSetup() {
     return () => abort.abort();
   }, []);
 
-  async function load(signal?: AbortSignal) {
-    const response = await fetch(endpoint, { cache: "no-store", signal });
+  async function load(signal?: AbortSignal, verify = false) {
+    const response = await fetch(verify ? `${endpoint}?verifyBindings=1` : endpoint, { cache: "no-store", signal });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     setData(result);
@@ -67,6 +83,55 @@ export default function OfficialCfpSetup() {
       setNotice(({ create: "Official tournament created in setup.", schedule: "Schedule saved.", bindings: "ESPN event bindings saved.", contests: "Both Group challenges are in setup.", publish: "Official submissions are open for both Groups." })[action] ?? "Saved.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to save official CFP setup.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyBindings() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await load(undefined, true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to check the saved ESPN bindings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveCorrection(event: FormEvent<HTMLFormElement>, game: Game, saved: SavedResult) {
+    event.preventDefault();
+    if (!correction || correction.key !== game.key || busy || !correction.homeScore || !correction.awayScore) return;
+    const homeScore = Number(correction.homeScore), awayScore = Number(correction.awayScore);
+    const home = saved.teams.find((team) => team.id === correction.homeTeamId);
+    const away = saved.teams.find((team) => team.id !== correction.homeTeamId);
+    if (!home || !away || homeScore === awayScore) {
+      setError("Enter a final score with a winning team.");
+      return;
+    }
+    const winnerChanged = (homeScore > awayScore ? home.id : away.id) !== saved.winner;
+    const finalScore = `${home.name} ${homeScore}, ${away.name} ${awayScore}`;
+    const message = winnerChanged ? `Save verified final ${finalScore} and reverse the recorded winner for both Groups?`
+      : `Save verified final ${finalScore} for both Groups?`;
+    if (!window.confirm(message)) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "correctResult", gameKey: game.key, updatedAt: correction.updatedAt,
+          homeTeamId: home.id, homeScore, awayScore, confirmCorrection: true, confirmWinnerChange: winnerChanged }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setCorrection(null);
+      setNotice(result.scoringPending ? "Correction saved. Bracket scoring is queued for the next result sync." : "Correction saved and bracket scores updated.");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to save the result correction.");
     } finally {
       setBusy(false);
     }
@@ -117,10 +182,57 @@ export default function OfficialCfpSetup() {
               <input className={inputClass} type="text" inputMode="numeric" pattern="[0-9]*" disabled={busy || (!setup && (!published || Boolean(data.games?.find((saved) => saved.key === game.key)?.eventId)))}
                 value={game.eventId ?? ""} onChange={(event) => editGame(game.key, { eventId: event.target.value })} />
             </label>
+            {game.binding && <p className="text-xs text-slate-300 sm:col-span-2">
+              {bindingLabels[game.binding.status] ?? game.binding.status}
+              {game.binding.matchup && <> · ESPN lists {game.binding.matchup}</>}
+              {game.binding.kickoffMismatch && <> · Kickoff differs from ESPN ({bracketDeadlineToLocalInput(game.binding.kickoff ?? null).replace("T", " ")} local)</>}
+            </p>}
           </div>)}
         </div>
         {(setup || published) && <button className={buttonClass} disabled={busy || !dirty}>{setup ? "Save schedule" : "Save new ESPN bindings"}</button>}
       </form>
+      <button type="button" className={buttonClass} disabled={busy || dirty || fieldDirty}
+        onClick={() => void verifyBindings()}>Check saved ESPN bindings</button>
+      {games.some((game) => game.result) && <section aria-label="Official result corrections" className="space-y-2 border-t border-slate-700 pt-3">
+        <h3 className="font-semibold">Official result corrections</h3>
+        <p className="text-sm text-slate-300">Verify the final score against the official record before correcting it. Changes apply to both Groups.</p>
+        {games.map((game) => {
+          const saved = game.result;
+          if (!saved) return null;
+          const editing = correction?.key === game.key ? correction : null;
+          return <div key={game.key} className="space-y-2 rounded border border-slate-700 p-2">
+            <p className="text-sm">
+              <strong>{game.key}</strong> · {saved.homeScore !== null && saved.awayScore !== null
+                ? saved.teams.map((team) => `${team.name} ${team.id === saved.homeTeamId ? saved.homeScore : saved.awayScore}`).join(" – ")
+                : `${saved.teams.map((team) => team.name).join(" vs. ")} · Score missing`}
+              {saved.updating ? " · Updating brackets" : ""}
+            </p>
+            {editing ? <form className="grid gap-2 sm:grid-cols-3" onSubmit={(event) => void saveCorrection(event, game, saved)}>
+              <label className="text-xs">Home team
+                <select className={inputClass} value={editing.homeTeamId} disabled={busy} onChange={(event) =>
+                  setCorrection({ ...editing, homeTeamId: event.target.value, homeScore: "", awayScore: "" })}>
+                  {saved.teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                </select>
+              </label>
+              <label className="text-xs">Home final score
+                <input className={inputClass} type="number" min="0" max="999" required disabled={busy} value={editing.homeScore}
+                  onChange={(event) => setCorrection({ ...editing, homeScore: event.target.value })} />
+              </label>
+              <label className="text-xs">Away final score · {saved.teams.find((team) => team.id !== editing.homeTeamId)?.name}
+                <input className={inputClass} type="number" min="0" max="999" required disabled={busy} value={editing.awayScore}
+                  onChange={(event) => setCorrection({ ...editing, awayScore: event.target.value })} />
+              </label>
+              <div className="flex gap-2">
+                <button className={buttonClass} disabled={busy}>Review and save correction</button>
+                <button type="button" className="text-sm underline" disabled={busy} onClick={() => setCorrection(null)}>Cancel</button>
+              </div>
+            </form> : <button type="button" className={buttonClass} disabled={busy || dirty || fieldDirty} onClick={() =>
+              setCorrection({ key: game.key, updatedAt: saved.updatedAt, homeTeamId: saved.homeTeamId, homeScore: saved.homeScore?.toString() ?? "", awayScore: saved.awayScore?.toString() ?? "" })}>
+              Correct final
+            </button>}
+          </div>;
+        })}
+      </section>}
       <div className="space-y-2 border-t border-slate-700 pt-3">
         <h3 className="font-semibold">Group challenges</h3>
         <p className="text-sm text-slate-300">10 / 20 / 40 / 80 points, two brackets, managed entrants allowed, and deadline December 18 at 8 p.m. ET.</p>

@@ -125,7 +125,7 @@ export async function recomputeFrozenBracketEntry(
     bracketScoringRulesFromSnapshot(entry.rules_snapshot, topology),
   );
 
-  await Promise.all(
+  const updates = await Promise.allSettled(
     score.breakdown.flatMap((pick) => {
       const pickId = pickIdByGameKey.get(pick.gameId);
 
@@ -144,15 +144,11 @@ export async function recomputeFrozenBracketEntry(
           .eq("competition_id", entry.competition_id),
       ];
     }),
-  ).then((updates) => {
-    for (const update of updates) {
-      if (update.error) {
-        throw new Error(
-          `Failed to persist bracket scoring: ${update.error.message}`,
-        );
-      }
-    }
-  });
+  );
+  for (const update of updates) {
+    if (update.status === "rejected") throw update.reason;
+    if (update.value.error) throw new Error(`Failed to persist bracket scoring: ${update.value.error.message}`);
+  }
 
   return score;
 }
@@ -177,10 +173,14 @@ export async function recomputeFrozenBracketEntriesForCompetition(
     );
   }
 
-  return Promise.all(
+  const scores = await Promise.allSettled(
     (entriesResult.data ?? []).map(async (entry) => ({
       entryId: Number(entry.id),
       score: await recomputeFrozenBracketEntry(Number(entry.id)),
     })),
   );
+  return scores.map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
 }

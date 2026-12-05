@@ -11,12 +11,14 @@ import EditNameButton from "@/components/ui/EditNameButton";
 import TextEntryDialog from "@/components/ui/TextEntryDialog";
 import { bracketEntrantProfileHref } from "@/lib/bracket/navigation";
 import { bracketDisplayLabel } from "@/lib/bracket/names";
+import { bracketScoringPending } from "@/lib/bracket/resultReadiness";
 import { usesChampionshipTiebreaker } from "@/lib/bracket/ranking";
 import CfpFieldSetup from "./CfpFieldSetup";
 
 type Data = {
   detail: {
     group: { id: string; name: string };
+    games?: { status: string; winnerTeamId: string | null; metadata?: Record<string, unknown> }[];
     canAdministerGroup: boolean;
     canManageCompetitionField: boolean;
     contest: { status: string; lockAt: string | null; maxBracketsPerEntrant: number; rulesSnapshot: Record<string, unknown> };
@@ -78,18 +80,33 @@ export default function BracketChallengeHomePage() {
     } : current);
   }
 
+  const editingName = renameEntry !== null;
   useEffect(() => {
-    let cancelled = false;
-    void fetch(`/api/bracket-challenge/contests/${encodeURIComponent(contestId)}/leaderboard`, { cache: "no-store" })
-      .then(async (response) => {
+    if (editingName) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    async function load() {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try {
+        const response = await fetch(`/api/bracket-challenge/contests/${encodeURIComponent(contestId)}/leaderboard`,
+          { cache: "no-store", signal: controller.signal });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "Unable to load Bracket Challenge.");
-        return result as Data;
-      })
-      .then((result) => { if (!cancelled) setData(result); })
-      .catch((reason: unknown) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Unable to load Bracket Challenge."); });
-    return () => { cancelled = true; };
-  }, [contestId]);
+        if (!controller.signal.aborted) {
+          setData(result as Data);
+          setError("");
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Unable to load Bracket Challenge.");
+      } finally {
+        inFlight = false;
+      }
+    }
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 60_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [contestId, editingName]);
 
   if (!data && !error) return <main className="min-h-screen bg-slate-950 px-3 py-5 pb-24 text-slate-100 sm:px-4 sm:py-6"><div className="mx-auto max-w-5xl space-y-6"><AppNav /><p className="mt-5 text-sm text-slate-400">Loading challenge…</p></div></main>;
   if (!data) return <main className="min-h-screen bg-slate-950 px-3 py-5 pb-24 text-slate-100 sm:px-4 sm:py-6"><div className="mx-auto max-w-5xl space-y-6"><AppNav /><p className="mt-5 rounded-xl border border-red-500/30 bg-red-950/20 p-4 text-sm text-red-200">{error}</p></div></main>;
@@ -132,6 +149,8 @@ export default function BracketChallengeHomePage() {
           <p>Up to {detail.contest.maxBracketsPerEntrant} {detail.contest.maxBracketsPerEntrant === 1 ? "bracket" : "brackets"} per entrant · Picks save automatically{localDeadline && <> · Deadline {localDeadline} (local time)</>}</p>
           {tiebreakerEnabled && <p>Optional tiebreaker: closest prediction of the combined final championship score. Equal distances share a rank.</p>}
         </div>
+        {detail.games?.some((game) => bracketScoringPending(game.status, game.winnerTeamId, game.metadata)) &&
+          <p role="status" className="text-sm text-amber-200">Updating brackets after an official result.</p>}
         {detail.competition.formatKey === "cfp" && detail.contest.status !== "setup" ?
           <BracketGamesToWatch contestId={contestId} groupId={detail.group.id} /> : null}
         <section className="mt-5">

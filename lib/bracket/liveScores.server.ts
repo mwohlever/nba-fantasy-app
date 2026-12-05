@@ -1,4 +1,5 @@
 import "server-only";
+import { bracketScoringPending } from "./resultReadiness";
 import { officialBracketGameScore } from "./ranking";
 
 import type { AppUser } from "@/lib/auth";
@@ -40,6 +41,7 @@ export type BracketLiveScoresGame = {
   regionKey: string | null;
   scheduledAt: string | null;
   officialStatus: string;
+  scoringPending: boolean;
   officialScore?: ReturnType<typeof officialBracketGameScore>;
   site?: string | null;
   providerEventId: string | null;
@@ -105,7 +107,7 @@ function participant(
   };
 }
 
-function mappingState(input: {
+export function bracketLiveScoresMappingState(input: {
   providerAvailable: boolean;
   providerEventId: string | null;
   providerGame: NcaaEspnGame | undefined;
@@ -198,7 +200,7 @@ export function buildBracketLiveScoresModel(input: {
     const providerGame = game.providerEventId
       ? providerByEventId.get(game.providerEventId)
       : undefined;
-    const state = mappingState({
+    const state = bracketLiveScoresMappingState({
       providerAvailable: input.providerAvailable,
       providerEventId: game.providerEventId,
       providerGame,
@@ -214,6 +216,7 @@ export function buildBracketLiveScoresModel(input: {
       regionKey: game.regionKey,
       scheduledAt: game.scheduledAt,
       officialStatus: game.status,
+      scoringPending: bracketScoringPending(game.status, game.winnerTeamId, game.metadata),
       officialScore: officialBracketGameScore(game),
       site: typeof game.metadata?.site === "string" ? game.metadata.site : null,
       providerEventId: game.providerEventId,

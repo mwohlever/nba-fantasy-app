@@ -25,7 +25,7 @@ Module._load = function load(request, parent, isMain) {
 };
 const { isValidBracketGameCenterEvent } = require("../lib/bracket/gameCenter.server.ts");
 Module._load = originalLoad;
-const { bracketMatchupFacts } = require("../lib/bracket/gameCenter.ts");
+const { bracketMatchupFacts, bracketScoreCardGame } = require("../lib/bracket/gameCenter.ts");
 
 function liveScores(games) {
   return { games };
@@ -106,4 +106,16 @@ test("unbound matchups retain official scores and associate them with the correc
   const facts = bracketMatchupFacts(matchup, null);
   assert.equal(facts.status, "Final");
   assert.deepEqual(facts.participants.map(({ name, score }) => [name, score]), [["home", 34], ["away", 26]]);
+});
+
+test("scoring remains pending for a stored final and score cards use corrected official scores", () => {
+  const provider = { status: "post", homeTeam: { id: "a", score: 14 }, awayTeam: { id: "b", score: 21 } };
+  const matchup = { officialStatus: "final", scoringPending: true, participants: { a: {}, b: {} },
+    officialScore: { homeTeamId: "a", awayTeamId: "b", homeScore: 24, awayScore: 21 } };
+  assert.equal(bracketMatchupFacts(matchup, provider).status, "Final · Updating brackets");
+  const corrected = bracketScoreCardGame(provider, matchup);
+  assert.equal(corrected.homeTeam.score, 24);
+  assert.equal(corrected.homeTeam.winner, true);
+  assert.equal(corrected.awayTeam.winner, false);
+  assert.equal(bracketMatchupFacts({ ...matchup, scoringPending: false }, provider).status, "Final");
 });
