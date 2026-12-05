@@ -66,6 +66,8 @@ export function gameImplicationsNarrative(data: ImplicationsResponse, provider?:
   const cards = analysis.matchupConfirmed ? analysis.outcomes.map((row) => ({
     teamId: row.teamId, title: official ? `${name(row.teamId)} won` : `If ${name(row.teamId)} wins`,
     points: row.subject.immediatePoints,
+    futureKept: analysis.exposure.find((exposure) => exposure.teamId === row.teamId)?.futurePicks.reduce((sum, pick) => sum + pick.points, 0) ?? 0,
+    futureLost: row.subject.futureCeilingLost,
     award: `${who} ${official ? "earned" : own ? "earn" : "earns"} ${row.subject.immediatePoints} points`,
     rivalAwards: (row.rivals ?? []).filter((entry) => entry.immediatePoints > 0 && entry.immediatePoints !== row.subject.immediatePoints)
       .map((entry) => `${entryName(entry.entryId, entry.label)} ${official ? "earned" : "earns"} ${entry.immediatePoints} points.`),
@@ -74,6 +76,7 @@ export function gameImplicationsNarrative(data: ImplicationsResponse, provider?:
       `${entryName(entry.entryId, entry.label)} ${official ? "had" : "has"} ${name(row.loserTeamId)} reaching the ${join(entry.lostPicks.map((pick) => roundName(pick.roundKey)))}. ${official ? "The win knocked out" : `${name(row.teamId)} winning would knock out`} those picks (${entry.futureCeilingLost} points).`),
   })) : analysis.exposure.filter((row) => row.pickedHere || row.futurePicks.length).map((row) => ({
     teamId: row.teamId, title: `If ${name(row.teamId)} reaches this game and wins`, points: row.immediatePointsIfWinner,
+    futureKept: row.futurePicks.reduce((sum, pick) => sum + pick.points, 0), futureLost: 0,
     award: `${who} ${own ? "earn" : "earns"} ${row.immediatePointsIfWinner} points`,
     rivalAwards: [],
     consequences: row.futurePicks.length ? [`${own ? "You also have" : `${person} also has`} ${name(row.teamId)} in the ${join(row.futurePicks.map((pick) => roundName(pick.roundKey)))}. Losing here would end those picks.`] : [],

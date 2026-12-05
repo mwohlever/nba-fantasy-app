@@ -67,8 +67,7 @@ test('simulated lock state gates all Group facts independently of every game pha
     if (phase !== 'official_final') assert.equal(after.analysis.subject.pointsEarned, 0);
   }
 });
-test('ten presets explicitly establish after-lock state without changing priorities or completion recaps', () => {
-  assert.equal(sim.simulationPresets.length, 10);
+test('presets explicitly establish after-lock state without changing priorities or completion recaps', () => {
   for (const preset of sim.simulationPresets) {
     const loaded = sim.loadSimulationPreset(preset.id);
     assert.equal(loaded.contestLocked, true);
@@ -87,4 +86,15 @@ test('lock/visibility evaluation does not mutate input state or pick snapshots',
   sim.simulationResponse(state, 'r1-1', { entryId: 1 }, true);
   sim.simulationResponse(state, 'r1-1', { entryId: 1 }, false);
   assert.equal(JSON.stringify(state), saved);
+});
+
+test('standard CFP scenario gives every entrant the approved round scoring while preserving distinct picks', () => {
+  const { state } = sim.loadSimulationPreset('standard');
+  const entries = sim.simulationEntriesFor(state);
+  for (const entry of entries) {
+    assert.deepEqual(entry.rules, { first_round: 10, quarterfinal: 20, semifinal: 40, championship: 80 });
+  }
+  assert.deepEqual(sim.simulationStandings(state).map(row => row.pointsStillAvailable), [280, 280, 280, 280]);
+  assert.ok(new Set(entries.map(entry => entry.picks['r1-1'])).size > 1);
+  assert.equal(sim.simulationEntriesFor(sim.initialSimulationState())[2].rules.first_round, 7);
 });

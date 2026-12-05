@@ -54,11 +54,11 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
       await headline.filter({ hasText: 'Jordan is the only one' }).waitFor();
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('live');
       await page.getByRole('combobox', { name: 'Simulation winner', exact: true }).selectOption('sim-team-9');
-      await headline.filter({ hasText: 'Lake Lions leads by 7.' }).waitFor();
-      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If that holds.*championship pick would be gone.*Nothing is settled/s);
+      await headline.filter({ hasText: 'Jordan’s championship pick is in trouble.' }).waitFor();
+      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the lead holds, a River Rebels loss would end that pick/);
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('provider_final');
-      await headline.filter({ hasText: 'Lake Lions finished ahead on the scoreboard.' }).waitFor();
-      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the official result confirms it.*Official advancement is pending/s);
+      await header.getByText('Awaiting official result', { exact: true }).waitFor();
+      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the result is confirmed, a River Rebels loss would end that pick/);
       assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /Jordan earned|lost 140 possible/);
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('official_final');
       await headline.filter({ hasText: 'Lake Lions won. Jordan’s championship pick is out.' }).waitFor();

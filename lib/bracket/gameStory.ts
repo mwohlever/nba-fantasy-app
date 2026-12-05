@@ -63,6 +63,8 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
     && typeof providerGame.homeTeam.score === "number" && Number.isFinite(providerGame.homeTeam.score) && providerGame.homeTeam.score >= 0;
   const margin = validScore ? Math.abs(providerGame!.awayTeam.score! - providerGame!.homeTeam.score!) : null;
   const apparentWinner = validScore && margin! > 0 ? providerGame!.awayTeam.score! > providerGame!.homeTeam.score! ? providerGame!.awayTeam.id : providerGame!.homeTeam.id : null;
+  const showOutcomes = !official && phase !== "provider_final" && a.matchupConfirmed && significance.primary.kind !== "low_impact"
+    && (allowGroup ? significance.competitiveDifference : (a.personalPath?.futureWins.length ?? 0) > 0);
   let main = describe(significance.primary);
   let supports = significance.supporting.map((candidate) => ({ ...describe(candidate), id: candidate.id }));
   const recap: string[] = [];
@@ -107,15 +109,34 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
     const loser = a.participants.find((id) => id !== apparentWinner)!;
     const threatened = allowGroup ? a.exposure.find((row) => row.teamId === loser)?.championEntries?.filter((row) => row.alive) ?? []
       : personal.championPick === loser && personal.championStatus === "pending" ? [{ entryId: subject.entryId }] : [];
-    main = { headline: phase === "live" ? `${team(apparentWinner)} leads by ${margin}.` : `${team(apparentWinner)} finished ahead on the scoreboard.`,
-      body: threatened.length ? `${phase === "live" ? "If that holds" : "If the official result confirms it"}, ${join(threatened.map((row) => entryPossessive(row.entryId)))} championship ${threatened.length === 1 ? "pick would be" : "picks would be"} gone.` : `The ${phase === "live" ? "lead" : "scoreboard result"} is still conditional for bracket scoring.` };
-    const primary = describe(significance.primary);
-    supports = threatened.length ? [] : [{ ...primary, id: significance.primary.id }];
+    const outcome = a.outcomes.find((row) => row.teamId === apparentWinner);
+    const ifConfirmed = phase === "live" ? "If the lead holds" : "If the result is confirmed";
+    if (threatened.length) {
+      const names = join(threatened.map((row) => entryPossessive(row.entryId)));
+      const single = threatened.length === 1;
+      const title = `${names.charAt(0).toUpperCase()}${names.slice(1)} championship ${single ? "pick" : "picks"}`;
+      main = {
+        headline: `${title} ${single ? "is" : "are"} in trouble.`,
+        body: `${ifConfirmed}, a ${team(loser)} loss would end ${single ? "that pick" : "those picks"}.`,
+      };
+      supports = [];
+    } else if (outcome?.subject.futureCeilingLost) {
+      main = {
+        headline: `${own ? "Your" : `${person}’s`} later ${team(loser)} picks are at risk.`,
+        body: showOutcomes ? `A ${team(loser)} loss would end those picks.`
+          : `${ifConfirmed}, those picks would lose ${outcome.subject.futureCeilingLost} points of potential.`,
+      };
+      supports = [];
+    } else if (outcome && !significance.lowImpact && a.subject.eligibleToScore && a.subject.pick) {
+      main = {
+        headline: outcome.subject.immediatePoints ? `${own ? "Your" : `${person}’s`} ${team(apparentWinner)} pick is on track.`
+          : `${own ? "Your" : `${person}’s`} ${team(loser)} pick ${phase === "live" ? "needs a comeback" : "is set to miss"}.`,
+        body: showOutcomes ? "" : `${ifConfirmed}, ${own ? "you" : person} would earn ${outcome.subject.immediatePoints} points from this game.`,
+      };
+      supports = [];
+    }
   }
   return { significance, phase, main, supports, recap, championship,
-    status: phase === "live" ? "Nothing is settled yet. Only an official result awards bracket points."
-      : phase === "provider_final" ? "Official advancement is pending. No points or eliminations are confirmed by this scoreboard alone." : null,
-    showOutcomes: !official && phase !== "provider_final" && a.matchupConfirmed && significance.primary.kind !== "low_impact"
-      && (allowGroup ? significance.competitiveDifference : (a.personalPath?.futureWins.length ?? 0) > 0),
+    showOutcomes,
     finalPosition: allowGroup && a.tournamentComplete ? a.finalStandings?.find((row) => row.isSubject) ?? null : null };
 }

@@ -32,6 +32,7 @@ const selections = [
 ];
 export const simulationEntries = ["Alex", "Jordan", "Casey", "Taylor"].map((name, index) => ({ id: index + 1, label: `${name} (fictional) · Bracket 1`,
   picks: Object.fromEntries(simulationTopology.games.map((node, i) => [node.id, `sim-team-${selections[index][i]}`])) as BracketPicks,
+  // Casey’s alternate points exercise per-entry frozen scoring in the fictional fixture.
   rules: index === 2 ? { first_round: 7, quarterfinal: 19, semifinal: 33, championship: 61 }
     : { first_round: 10, quarterfinal: 20, semifinal: 40, championship: 80 } }));
 
@@ -134,7 +135,7 @@ export function simulationStandings(state: SimulationState) {
 }
 
 export const simulationPresets = [
-  { id: "default", label: "Original conflicting paths" }, { id: "unanimous", label: "Everyone agrees; later picks split" },
+  { id: "default", label: "Original conflicting paths" }, { id: "standard", label: "Conflicting picks · standard CFP scoring" }, { id: "unanimous", label: "Everyone agrees; later picks split" },
   { id: "quiet", label: "Low-impact early game" }, { id: "unique", label: "Unique championship pick threatened" },
   { id: "opposed", label: "Opposing semifinal picks" }, { id: "shared", label: "Earn today; preserve a rival’s bigger path" },
   { id: "eliminated", label: "Viewed pick already eliminated" }, { id: "upset", label: "Major upset and lost future picks" },
@@ -143,6 +144,7 @@ export const simulationPresets = [
 
 export function simulationEntriesFor(state: SimulationState) {
   const entries = simulationEntries.map((entry) => ({ ...entry, picks: { ...entry.picks }, rules: { ...entry.rules } }));
+  if (state.preset === "standard") for (const entry of entries) entry.rules = { ...simulationEntries[0].rules };
   if (state.preset === "quiet") for (const entry of entries) { entry.picks = { ...simulationEntries[3].picks }; entry.rules = { ...simulationEntries[0].rules }; }
   if (state.preset === "unanimous") for (const [index, entry] of entries.entries()) {
     entry.picks = { ...simulationEntries[0].picks, "qf-1": "sim-team-8", "qf-2": index < 2 ? "sim-team-5" : "sim-team-4",

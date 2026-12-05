@@ -16,7 +16,7 @@ export default function BracketTournamentSimulation() {
   const [gameId, setGameId] = useState("r1-1");
   const [entryId, setEntryId] = useState(1);
   const [tab, setTab] = useState<BracketGameCenterTab>("implications");
-  const [contestLocked, setContestLocked] = useState(false);
+  const [contestLocked, setContestLocked] = useState(true);
   const [error, setError] = useState("");
   const [showGame, setShowGame] = useState(true);
   const selected = simulationTopology.games.find((game) => game.id === gameId)!;
@@ -35,7 +35,7 @@ export default function BracketTournamentSimulation() {
     try { setState(transitionSimulation(state, gameId, nextPhase, nextWinner)); setError(""); }
     catch (error) { setError(error instanceof Error ? error.message : "Unable to simulate this outcome."); }
   };
-  const reset = () => { setState(initialSimulationState()); setGameId("r1-1"); setEntryId(1); setTab("implications"); setContestLocked(false); setError(""); setShowGame(true); };
+  const reset = () => { setState(initialSimulationState()); setGameId("r1-1"); setEntryId(1); setTab("implications"); setContestLocked(true); setError(""); setShowGame(true); };
   return <main className="bracket-live-page min-h-screen bg-slate-950 px-3 py-5 pb-24 text-slate-100 sm:px-4 sm:py-6">
     <div className="mx-auto max-w-5xl space-y-4">
       <header className="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3"><img src="/logos/logo_all_sports.png" alt="111 Sports" className="h-10 w-10 object-contain" /><div><h1 className="text-lg font-black">111 Sports · CFP Game Center</h1><p className="text-xs text-amber-300">SIMULATION — NOT REAL RESULTS</p></div></header>
@@ -45,6 +45,7 @@ export default function BracketTournamentSimulation() {
           const preset = loadSimulationPreset(event.target.value, state.revision); setState(preset.state); setGameId(preset.gameId); setEntryId(preset.entryId);
           setContestLocked(preset.contestLocked); setTab("implications"); setShowGame(true); setError("");
         }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">{simulationPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
+        <p className="text-xs text-slate-300">{state.preset === "standard" ? "All entrants use 10 / 20 / 40 / 80 scoring." : "Some scenarios give Casey different frozen scoring to exercise snapshot handling."}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-xs font-bold">CFP game<select aria-label="Simulation game" value={gameId} onChange={(event) => { setGameId(event.target.value); setShowGame(true); setError(""); }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">
             {simulationTopology.games.map((game) => <option key={game.id} value={game.id}>{round(game.roundKey)} · Game {game.gameOrder}</option>)}

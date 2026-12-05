@@ -23,7 +23,8 @@ test('independent simulated contest lock controls privacy across pregame/live/pr
       const state = page.getByRole('combobox', { name: 'Simulation game state', exact: true });
       const heading = page.locator('[data-bracket-implications] header h2');
       await heading.waitFor();
-      assert.equal(await lock.inputValue(), 'before');
+      assert.equal(await lock.inputValue(), 'after');
+      await lock.selectOption('before');
       await page.getByText('Other brackets will be available once the contest locks.', { exact: true }).waitFor();
       await state.selectOption('live');
       await page.getByText('Privacy test: this simulated game state', { exact: false }).waitFor();
@@ -31,7 +32,7 @@ test('independent simulated contest lock controls privacy across pregame/live/pr
       assert.doesNotMatch(await page.locator('[data-story-kind]').innerText(), /Jordan|Casey|Taylor/);
       assert.equal(await lock.inputValue(), 'before');
       await lock.selectOption('after');
-      await page.getByText('Casey’s championship pick would be gone.', { exact: false }).waitFor();
+      await page.getByText('Casey’s championship pick is in trouble.', { exact: false }).waitFor();
       assert.equal(await page.getByText('Other brackets will be available once the contest locks.', { exact: true }).count(), 0);
       assert.equal(await state.inputValue(), 'live');
       await lock.selectOption('before');
@@ -41,7 +42,7 @@ test('independent simulated contest lock controls privacy across pregame/live/pr
       await page.getByText('Jordan has River Rebels winning the whole thing.', { exact: true }).count();
       await lock.selectOption('after');
       await state.selectOption('provider_final');
-      await page.getByText('Official advancement is pending.', { exact: false }).waitFor();
+      await page.locator('[data-story-kind]').getByText('Awaiting official result', { exact: true }).waitFor();
       assert.equal(await lock.inputValue(), 'after');
       assert.doesNotMatch(await page.locator('[data-story-kind]').innerText(), /Jordan earned|championship pick is out/);
       await page.getByRole('combobox', { name: 'Simulation winner', exact: true }).selectOption('sim-team-9');
@@ -60,8 +61,8 @@ test('independent simulated contest lock controls privacy across pregame/live/pr
         assert.equal(await lock.inputValue(), 'after', preset.id);
       }
       await page.getByRole('button', { name: 'Reset simulation', exact: true }).click();
-      await page.getByText('Other brackets will be available once the contest locks.', { exact: true }).waitFor();
-      assert.equal(await lock.inputValue(), 'before');
+      await heading.waitFor();
+      assert.equal(await lock.inputValue(), 'after');
       assert.equal(await state.inputValue(), 'pregame');
       assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
       assert.deepEqual(calls, []); assert.deepEqual(errors, []);
@@ -113,7 +114,7 @@ test('production client discovers post-lock brackets without a selection, and ig
     assert.equal(await selector.locator('option').count(), 5);
     assert.equal(await selector.inputValue(), '');
     await selector.selectOption('sim-master-2');
-    await page.locator('[data-story-kind] h2').filter({ hasText: 'River Rebels leads by 7.' }).waitFor();
+    await page.locator('[data-story-kind] h2').filter({ hasText: 'Casey’s championship pick is in trouble.' }).waitFor();
     assert.equal(await page.getByText('Other brackets will be available once the contest locks.', { exact: true }).count(), 0);
     oldList = true;
     await page.clock.runFor(21_000);

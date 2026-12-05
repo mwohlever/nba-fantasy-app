@@ -67,22 +67,21 @@ test('live lead and provider final are conditional; refreshed scores are ID-matc
   const live = sim.transitionSimulation(state, gameId, 'live', 'sim-team-9');
   const liveProvider = sim.simulationMatchup(live, gameId).provider;
   const story = gameStory(data, liveProvider);
-  assert.match(story.main.headline, /Lake Lions leads by 7/);
-  assert.match(story.main.body, /If that holds.*Jordan’s championship pick would be gone/);
-  assert.match(story.status, /Nothing is settled/);
+  assert.match(story.main.headline, /Jordan’s championship pick is in trouble/);
+  assert.match(story.main.body, /If the lead holds, a River Rebels loss would end that pick/);
   const final = sim.transitionSimulation(live, gameId, 'provider_final', 'sim-team-9');
   const pending = gameStory(sim.simulationResponse(final, gameId, { entryId: 2 }), sim.simulationMatchup(final, gameId).provider);
-  assert.match(pending.main.headline, /finished ahead on the scoreboard/);
-  assert.match(pending.main.body, /If the official result confirms it/);
+  assert.match(pending.main.headline, /Jordan’s championship pick is in trouble/);
+  assert.match(pending.main.body, /If the result is confirmed/);
   assert.equal(pending.showOutcomes, false);
   assert.equal(pending.championship, null);
   const updated = refreshedBracketProvider(liveProvider, { header: { competitions: [{ status: { type: { state: 'in' } }, competitors: [
     { id: 'sim-team-8', score: '21' }, { id: 'sim-team-9', score: '10' }, { id: 'foreign', score: '99' },
   ] }] } });
   assert.equal(updated.awayTeam.score, 21);
-  assert.match(gameStory(data, updated).main.headline, /River Rebels leads by 11/);
+  assert.match(gameStory(data, updated).main.headline, /Casey’s championship pick is in trouble/);
   const tied = { ...updated, homeTeam: { ...updated.homeTeam, score: 21 } };
-  assert.doesNotMatch(gameStory(data, tied).main.headline, /leads/);
+  assert.doesNotMatch(gameStory(data, tied).main.headline, /in trouble/);
 });
 test('official first-round elimination uses lost points, excluding current and already impossible selections', () => {
   const { data } = setup('upset');

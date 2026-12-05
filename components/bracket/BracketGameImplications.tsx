@@ -130,7 +130,6 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                   <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-sky-700">{narrative.story?.phase === "official" ? "The aftermath" : narrative.story?.phase === "live" ? "As it stands" : narrative.story?.phase === "provider_final" ? "Awaiting official result" : "Why this game matters"}</p>
                   <h2 className="text-xl font-black leading-snug text-slate-950">{narrative.story?.main.headline}</h2>
                   {narrative.story?.main.body ? <p className="mt-2">{narrative.story.main.body}</p> : null}
-                  {narrative.story?.status ? <p className="mt-2 text-xs text-slate-500">{narrative.story.status}</p> : null}
                   {selected.snapshotStatus === "draft" ? <p className="mt-1 text-xs text-slate-500">Private draft · current contest rules</p> : null}
                 </header>
                 {narrative.story?.championship ? <section aria-label="Championship recap" className="rounded-xl border border-sky-200 bg-sky-50 p-4">
@@ -142,8 +141,15 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                 {narrative.story?.supports.length ? <div className="space-y-3 border-l-2 border-sky-200 pl-3">{narrative.story.supports.map((line) => <div key={line.id}><p className="font-bold text-slate-950">{line.headline}</p>{line.body ? <p className="mt-1 text-xs">{line.body}</p> : null}</div>)}</div> : null}
                 {narrative.story?.showOutcomes && narrative.cards.length ? <div className="grid gap-3 sm:grid-cols-2" aria-label="Possible outcomes">
                   {narrative.cards.map((card) => <article key={card.teamId} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <h3 className="font-bold text-slate-950">{card.title}</h3><p className="mt-1 font-black text-sky-700">{card.award}</p>
-                    {card.consequences.slice(0, 1).map((line) => <p className="mt-2 text-xs" key={line}>{line}</p>)}
+                    <h3 className="font-bold text-slate-950">{card.title}</h3>
+                    <dl className="mt-2 flex items-baseline justify-between gap-2">
+                      <dt className="text-xs font-semibold text-slate-600">Points this game</dt>
+                      <dd className={`text-2xl font-black tabular-nums ${card.points > 0 ? "text-emerald-800" : "text-slate-600"}`}>{card.points}</dd>
+                    </dl>
+                    {card.futureKept > 0 || card.futureLost > 0 ? <dl className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs">
+                      {card.futureKept > 0 ? <div className="flex justify-between gap-2"><dt>Later points kept possible</dt><dd className="font-bold tabular-nums text-slate-800">{card.futureKept}</dd></div> : null}
+                      {card.futureLost > 0 ? <div className="flex justify-between gap-2"><dt>Later potential lost</dt><dd className="font-bold tabular-nums text-amber-800">{card.futureLost}</dd></div> : null}
+                    </dl> : null}
                   </article>)}
                 </div> : null}
                 {narrative.story?.recap.length ? <section aria-label="Confirmed contest recap" className="space-y-2 border-t border-slate-200 pt-3">{narrative.story.recap.map((line) => <p key={line}>{line}</p>)}</section> : null}
