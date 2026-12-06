@@ -63,8 +63,14 @@ export async function updateBracketContest(user: AppUser, contestId: string, inp
   if (typeof managed !== "boolean") throw new Error("Managed entrants setting must be true or false.");
   const status = input.status === undefined ? detail.contest.status : input.status;
   if (typeof status !== "string" || !VALID_STATUSES.has(status)) throw new Error("Invalid contest status.");
+  if (detail.isStagedOfficialCfp && status !== "setup") {
+    throw new Error("Open official CFP submissions from the official tournament setup.");
+  }
   const lockAt = input.lockAt === undefined ? detail.contest.configuredLockAt : input.lockAt;
   if (lockAt !== null && (typeof lockAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(lockAt) || Number.isNaN(new Date(lockAt).getTime()))) throw new Error("Lock time must be a valid date or empty.");
+  if (detail.isStagedOfficialCfp && lockAt && Date.parse(lockAt) <= Date.now()) {
+    throw new Error("Choose a future deadline or leave it empty to use the first kickoff.");
+  }
   const points = input.roundPoints === undefined ? currentRoundPoints(detail.contest.rulesSnapshot, roundKeys) : input.roundPoints;
   if (!isRecord(points)) throw new Error("Round scoring is required.");
   const roundPoints: Record<string, number> = {};
@@ -86,7 +92,7 @@ export async function updateBracketContest(user: AppUser, contestId: string, inp
     } : {}),
     updated_at: new Date().toISOString(),
   }).eq("id", contestId).eq("league_id", detail.league.id)
-    .eq("rules_version", detail.contest.rulesVersion).select("id").maybeSingle();
+    .eq("rules_version", detail.contest.rulesVersion).eq("status", detail.contest.status).select("id").maybeSingle();
   if (update.error) throw new Error("Failed to update contest settings: " + update.error.message);
   if (!update.data) throw new Error("Contest settings changed. Reload before saving again.");
   if (nextLocked) {

@@ -18,6 +18,7 @@ declare
   official_id bigint;
   schedule jsonb;
   source text;
+  staged_settings jsonb;
 begin
   begin
     perform public.manage_official_cfp_2026(group_admin, 'create');
@@ -39,7 +40,7 @@ begin
     update public.bracket_contests set status = 'locked' where competition_id = official_id;
     raise exception 'Expected staged contest protection.';
   exception when others then
-    if position('staged official CFP' in sqlerrm) = 0 then raise; end if;
+    if position('Open official CFP submissions' in sqlerrm) = 0 then raise; end if;
   end;
 
   if clock_timestamp() < '2026-12-06T12:00:00-05:00'::timestamptz then
@@ -71,7 +72,27 @@ begin
       (game_order-1) * interval '1 hour', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
   into schedule from public.bracket_games where competition_id = official_id;
   perform public.manage_official_cfp_2026(operator, 'schedule', schedule);
+  update public.bracket_contests set max_brackets_per_entrant = 1, managed_entrants_allowed = false,
+    lock_at = '2026-12-18T23:00:00Z',
+    rules_snapshot = jsonb_set(rules_snapshot, '{scoring,roundPoints,first_round}', '7'),
+    rules_version = rules_version + 1
+  where competition_id = official_id and league_id = '48c15f73-7f52-416c-8153-21d82b38e3f4';
+  update public.bracket_contests set lock_at = null
+  where competition_id = official_id and league_id = '0d0688ee-7f06-4140-a47a-46b9280c6b2b';
+  select jsonb_agg(to_jsonb(c) - 'status' - 'updated_at' order by c.id)
+  into staged_settings from public.bracket_contests c where c.competition_id = official_id;
+  perform public.manage_official_cfp_2026(operator, 'contests');
+  execute replace(source, '2026-12-06T20:00:00Z', '2026-12-19T00:00:00Z');
+  begin
+    perform public.manage_official_cfp_2026(operator, 'publish');
+    raise exception 'Expected expired Group deadline rejection.';
+  exception when others then
+    if position('effective submission deadlines' in sqlerrm) = 0 then raise; end if;
+  end;
+  execute source;
   perform public.manage_official_cfp_2026(operator, 'publish');
+  assert staged_settings = (select jsonb_agg(to_jsonb(c) - 'status' - 'updated_at' order by c.id)
+    from public.bracket_contests c where c.competition_id = official_id);
   assert (select count(*) from public.bracket_contests where competition_id = official_id and status = 'open') = 2;
   assert (select status from public.bracket_contests where id = 'ad106222-1be6-4efa-9c1e-640d166bf758') = 'locked';
   begin
