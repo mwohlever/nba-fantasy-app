@@ -86,7 +86,7 @@ test('completed games distinguish actual and alternate outcomes, including elimi
 test('live and provider-final scores never produce confirmed advancement prose', () => {
   assert.match(gameImplicationsNarrative(response(), 'in').context, /score is live/);
   assert.match(gameImplicationsNarrative(response(), 'post').context, /official advancement is still pending/);
-  assert.ok(gameImplicationsNarrative(response(), 'post').cards.every(card => card.title.startsWith('If ')));
+  assert.ok(gameImplicationsNarrative(response(), 'post').cards.every(card => card.title.startsWith('A win by ')));
 });
 test('pre-lock and incomplete snapshots omit rival narratives; zero points do not imply an incorrect pick', () => {
   for (const pool of ['pre_lock', 'freezing']) {
@@ -103,7 +103,7 @@ test('pre-lock and incomplete snapshots omit rival narratives; zero points do no
 test('unresolved games describe conditional participation and no confirmed matchup', () => {
   const narrative = gameImplicationsNarrative(response({ gameId: 'final' }));
   assert.match(narrative.context, /matchup isn’t set/);
-  assert.ok(narrative.cards.every(card => card.title.includes('reaches this game')));
+  assert.ok(narrative.cards.every(card => card.title.includes('if they get here')));
 });
 
 test('outcome highlight tracks validated live and reported results without awarding points', () => {

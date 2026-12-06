@@ -26,7 +26,7 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
         ['eliminated', 'eliminated_interest', 'Jordan is out of points here. Casey still has 94 riding on Lake Lions.'],
         ['upset', 'result_recap', 'Lake Lions won. Jordan’s championship pick is out.'],
         ['championship', 'personal_champion', 'You’ve got Summit Eagles winning the whole thing.'],
-        ['complete', 'champion_recap', 'Harbor Bears are national champions.'],
+        ['complete', 'champion_recap', 'Harbor Bears won the national championship.'],
       ];
       for (const [id, kind, text] of cases) {
         await scenario.selectOption(id);
@@ -45,8 +45,8 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
       assert.match(await page.locator('[data-bracket-implications]').innerText(), /Runner-up: Summit Eagles.*You finished tied #3.*Casey and Taylor shared first place/s);
       assert.equal(await page.locator('[data-bracket-implications] article').count(), 2);
       await page.getByRole('combobox', { name: 'Simulation winner', exact: true }).selectOption('sim-team-1');
-      await headline.filter({ hasText: 'Summit Eagles are national champions.' }).waitFor();
-      assert.match(await page.locator('[data-bracket-implications]').innerText(), /You picked the champion and earned 80 championship points.*You finished tied #1/s);
+      await headline.filter({ hasText: 'Summit Eagles won the national championship.' }).waitFor();
+      assert.match(await page.locator('[data-bracket-implications]').innerText(), /You picked the champion and earned 80 points in the championship.*You finished tied #1/s);
       await page.getByRole('combobox', { name: 'Viewing bracket', exact: true }).selectOption('sim-master-3');
       await page.getByText('Casey finished tied #3 with 200 points.', { exact: true }).waitFor();
       assert.match(await page.locator('[data-bracket-implications]').innerText(), /Casey had Harbor Bears/);
@@ -55,18 +55,18 @@ test('distinct CFP scenario stories, live/provisional aftermath and final rankin
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('live');
       await page.getByRole('combobox', { name: 'Simulation winner', exact: true }).selectOption('sim-team-9');
       await headline.filter({ hasText: 'Jordan’s championship pick is in trouble.' }).waitFor();
-      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the lead holds, a River Rebels loss would end that pick/);
+      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the lead holds, a loss by River Rebels would end that pick/);
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('provider_final');
       await header.getByText('Updating brackets', { exact: true }).waitFor();
-      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the result is confirmed, a River Rebels loss would end that pick/);
+      assert.match(await page.locator('[data-bracket-implications]').innerText(), /If the result is confirmed, a loss by River Rebels would end that pick/);
       assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /Jordan earned|lost 140 possible/);
       await page.getByRole('combobox', { name: 'Simulation game state', exact: true }).selectOption('official_final');
       await headline.filter({ hasText: 'Lake Lions won. Jordan’s championship pick is out.' }).waitFor();
       assert.match(await page.locator('[data-outcome-state=confirmed]').innerText(), /Future points lost\s+140/);
-      assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /140 points are still available|If Lake Lions wins/);
+      assert.doesNotMatch(await page.locator('[data-bracket-implications]').innerText(), /140 points are still available|A win by Lake Lions/);
       await page.screenshot({ path: `/tmp/bracket-phase1d-aftermath-${width}.png`, fullPage: true });
       await scenario.selectOption('complete');
-      await headline.filter({ hasText: 'Harbor Bears are national champions.' }).waitFor();
+      await headline.filter({ hasText: 'Harbor Bears won the national championship.' }).waitFor();
       await page.screenshot({ path: `/tmp/bracket-phase1d-complete-${width}.png`, fullPage: true });
       assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
       assert.deepEqual(requests, []); assert.deepEqual(errors, []);
@@ -94,7 +94,7 @@ test('exact simulator stories stay conditional through provider final and rerank
       const lock = page.getByRole('combobox', { name: 'Simulation contest lock', exact: true });
       const outlook = page.getByRole('region', { name: 'Group outlook' });
       await scenario.selectOption('exact-rival');
-      const headline = page.getByRole('heading', { name: 'A River Rebels win would eliminate Alex.', exact: true });
+      const headline = page.getByRole('heading', { name: 'River Rebels winning would eliminate Alex.', exact: true });
       await headline.waitFor();
       await gameState.selectOption('provider_final');
       await page.getByLabel('CFP matchup').getByText('Final · Updating brackets', { exact: true }).waitFor();

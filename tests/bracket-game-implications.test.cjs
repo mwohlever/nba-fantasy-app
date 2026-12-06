@@ -429,7 +429,7 @@ test('Watch leaves ordinary picks and unresolved matchups off the list before lo
   const { watchGames } = await read();
   assert.deepEqual(watchGames.map(game => game.gameId), ['left']);
   assert.match(watchGames[0].headline, /championship pick/i);
-  assert.match(watchGames[0].explanation, /possible points from later rounds/);
+  assert.match(watchGames[0].explanation, /possible points.*in later rounds/);
   assert.doesNotMatch(JSON.stringify(watchGames), /Josh|Jordan/);
 });
 
@@ -452,4 +452,21 @@ test('one official final advances the matchup, removes the Watch card and expose
   const scored = await getBracketGameImplications(user, 'contest1', { entryId: 2, gameId: 'left' });
   assert.equal(scored.game.scoringPending, false);
   assert.notEqual(scored.freshness.resultsVersion, finished.freshness.resultsVersion);
+});
+
+test('narrative school names preserve campus qualifiers and possible points include both rounds', () => {
+  const { implicationTeamName, possiblePoints } = require('../lib/bracket/implicationCopy.ts');
+  const names = {
+    2633: 'Tennessee Volunteers', 61: 'Georgia Bulldogs', 87: 'Notre Dame Fighting Irish',
+    2390: 'Miami Hurricanes', 193: 'Miami (OH) RedHawks', 145: 'Ole Miss Rebels',
+    9999: 'Unknown School', 'sim-team-1': 'River Rebels',
+  };
+  assert.deepEqual(Object.keys(names).map(id => implicationTeamName(names, id)),
+    Object.values(names).map((name) => ({
+      'Tennessee Volunteers': 'Tennessee', 'Georgia Bulldogs': 'Georgia',
+      'Notre Dame Fighting Irish': 'Notre Dame', 'Miami Hurricanes': 'Miami',
+      'Miami (OH) RedHawks': 'Miami (OH)', 'Ole Miss Rebels': 'Ole Miss',
+    })[name] ?? name));
+  assert.equal(possiblePoints(10, 60), '70 possible points (10 in this game and 60 in later rounds)');
+  assert.equal(possiblePoints(0, 1), '1 possible point in later rounds');
 });

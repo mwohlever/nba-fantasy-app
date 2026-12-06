@@ -1,3 +1,4 @@
+import { implicationTeamName } from "./implicationCopy";
 import type { ImplicationsResponse } from "./gameImplications.server";
 
 export function competitionStory(data: ImplicationsResponse) {
@@ -15,7 +16,7 @@ export function competitionStory(data: ImplicationsResponse) {
     return data.subjects.some((row) => row.entrantId === entry.entrantId && row.entryId !== id)
       ? entry.label : entry.entrantName;
   };
-  const team = (id: string) => data.teamNames[id] ?? id;
+  const team = (id: string) => implicationTeamName(data.teamNames, id);
   const current = viewed.clinchedOutright ? `${subjectName} ${own ? "have" : "has"} clinched first place.`
     : viewed.eliminated ? `${subjectName} ${own ? "are" : "is"} out of first-place contention.`
       : viewed.clinchedShareOnPoints ? `${subjectName} ${own ? "have" : "has"} secured at least a share of first on points.`
@@ -44,15 +45,15 @@ export function competitionStory(data: ImplicationsResponse) {
     const rival = outcome.entries.find((entry) => entry.entryId !== subject.entryId && entry.newlyEliminated)
       ?? outcome.entries.find((entry) => entry.entryId !== subject.entryId && entry.newlyClinchedOutright);
     const rivalShare = outcome.entries.find((entry) => entry.entryId !== subject.entryId && entry.newlyClinchedShareOnPoints);
-    if (row.newlyClinchedOutright) cards[outcome.teamId] = `A ${team(outcome.teamId)} win would clinch first for ${name(row.entryId)}.`;
-    else if (row.newlyEliminated) cards[outcome.teamId] = `A ${team(outcome.teamId)} win would eliminate ${name(row.entryId)} from first-place contention.`;
+    if (row.newlyClinchedOutright) cards[outcome.teamId] = `${team(outcome.teamId)} winning would clinch first for ${name(row.entryId)}.`;
+    else if (row.newlyEliminated) cards[outcome.teamId] = `${team(outcome.teamId)} winning would eliminate ${name(row.entryId)} from first-place contention.`;
     else if (row.requiresThisWinner) {
       headline = `${own ? "You need" : `${subjectName} needs`} ${team(outcome.teamId)} to stay in first-place contention.`;
 
     } else if (row.newlyLostOutright) cards[outcome.teamId] = `${subjectName} could still share first after this result.`;
     else if (row.newlyClinchedShareOnPoints) cards[outcome.teamId] = `${subjectName} would secure at least a share of first on points.`;
-    else if (rival) cards[outcome.teamId] = rival.newlyEliminated ? `A ${team(outcome.teamId)} win would eliminate ${name(rival.entryId)}.`
-      : `${name(rival.entryId)} would clinch first with a ${team(outcome.teamId)} win.`;
+    else if (rival) cards[outcome.teamId] = rival.newlyEliminated ? `${team(outcome.teamId)} winning would eliminate ${name(rival.entryId)}.`
+      : `${name(rival.entryId)} would clinch first with a win by ${team(outcome.teamId)}.`;
     else if (rivalShare) cards[outcome.teamId] = `${name(rivalShare.entryId)} would secure at least a share of first on points.`;
     if (!headline && row.newlyClinchedOutright) headline = `${subjectName} can clinch first in this game.`;
     if (!cards[outcome.teamId]) {
@@ -63,7 +64,7 @@ export function competitionStory(data: ImplicationsResponse) {
       });
       if (changedRival) cards[outcome.teamId] = `${subjectName} would finish ahead of ${name(changedRival.entryId)} on points.`;
     }
-    if (!headline && rival?.newlyEliminated) headline = `A ${team(outcome.teamId)} win would eliminate ${name(rival.entryId)}.`;
+    if (!headline && rival?.newlyEliminated) headline = `${team(outcome.teamId)} winning would eliminate ${name(rival.entryId)}.`;
   }
   if (game.officialWinner && !viewed.eliminated && !viewed.clinchedOutright &&
       analysis.entryStates[0]?.championStatus === "eliminated") {

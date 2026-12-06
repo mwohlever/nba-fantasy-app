@@ -226,7 +226,7 @@ test('Next Dev CFP page replaces games inline, preserves header/URL state across
       state.subjects = subjects; state.results = { left: 'B' };
       await page.goto(`${base}?gameId=left&tab=implications&entryId=2`);
       await page.locator('[data-story-kind="result_recap"] h2').filter({ hasText: 'LSU won.' }).waitFor();
-      assert.equal(await page.getByText('If Ole Miss wins', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('A win by Ole Miss', { exact: true }).count(), 0);
       assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
       await page.screenshot({ path: `/tmp/bracket-phase1b-${width}.png`, fullPage: true });
       assert.deepEqual(errors, []);

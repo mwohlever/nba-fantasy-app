@@ -67,7 +67,7 @@ test('pre-lock personal path explains predicted opponents, next loss, and actual
   const narrative = gameImplicationsNarrative(personal);
   assert.match(narrative.headline, /isn’t just your pick/);
   assert.match(narrative.pathText, /Lake Lions and Summit Eagles.*losing to Forest Owls.*semifinals/);
-  assert.match(narrative.stakes.explanation, /30 possible points.*20 from later wins/);
+  assert.match(narrative.stakes.explanation, /30 possible points.*10 in this game and 20 in later rounds/);
   assert.doesNotMatch(JSON.stringify(narrative), /Jordan|Casey|Taylor/);
 });
 test('champion exposure, different round values and win-now/lose-next-round paths are personal facts', () => {
@@ -105,7 +105,7 @@ test('unresolved games provide conditional personal exposure without naming proj
   assert.equal(data.analysis.outcomes.length, 0);
   const narrative = gameImplicationsNarrative(data);
   assert.match(narrative.context, /matchup isn’t set/);
-  assert.ok(narrative.cards.every(card => card.title.includes('reaches this game')));
+  assert.ok(narrative.cards.every(card => card.title.includes('if they get here')));
 });
 test('post-lock agreement works even for zero-point rounds and entry-specific future rules remain distinct', () => {
   const data = sim.simulationResponse(sim.initialSimulationState(), 'r1-1', { entryId: 1 }, false);

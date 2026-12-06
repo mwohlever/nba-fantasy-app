@@ -1,3 +1,4 @@
+import { implicationTeamName, pointLabel, possiblePoints } from "./implicationCopy";
 import type { BracketGameCenterMatchup } from "./gameCenter";
 import type { ImplicationsResponse, ImplicationSubject } from "./gameImplications.server";
 import type { LiveScoreGame } from "@/components/live-scores/LiveScoreCard";
@@ -45,7 +46,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     const own = subject.isAccountOwner;
     const possessive = own ? "Your" : `${subject.entrantName}’s`;
     const current = analysis.entryStates.find((entry) => entry.isSubject);
-    const name = (id: string) => response.teamNames[id] ?? id;
+    const name = (id: string) => implicationTeamName(response.teamNames, id);
     const rivalName = (id: number | null, fallback: string) => {
       const rival = response.subjects.find((entry) => entry.entryId === id);
       return rival && response.subjects.filter((entry) => entry.entrantId === rival.entrantId).length === 1
@@ -82,7 +83,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     } else if (path && current?.championStatus === "pending" && path.teamId === current.championPick) {
       priority = 85;
       headline = `${possessive} championship pick is on the line.`;
-      explanation = `A ${name(path.teamId)} loss would wipe out ${path.currentFuturePoints} possible points from later rounds.`;
+      explanation = `A loss by ${name(path.teamId)} would cost this bracket ${possiblePoints(path.immediatePointsIfWinner, path.currentFuturePoints)}.`;
     } else if (exact && branches.some((branch) => branch.entries.some((entry) => entry.entryId !== subject.entryId &&
       (entry.newlyEliminated || entry.newlyClinchedOutright)))) {
       priority = 80;
@@ -93,7 +94,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
       a.team.seed && b.team.seed && (picked.teamId === a.team.providerTeamId ? a.team.seed > b.team.seed : b.team.seed > a.team.seed)) {
       priority = 75;
       headline = `${possessive} bracket stands alone on ${name(picked.teamId)}.`;
-      explanation = `A ${name(picked.teamId)} upset would award ${immediate} points to this bracket.`;
+      explanation = `An upset by ${name(picked.teamId)} means only this bracket would earn ${pointLabel(immediate)}.`;
     } else if (groupAvailable && picked && (current?.earned ?? 0) > 0) {
       const near = analysis.outcomes.find((outcome) => outcome.teamId === picked.teamId)?.rivals?.find((rival) => {
         const standing = analysis.entryStates.find((entry) => entry.entryId === rival.entryId);
@@ -102,16 +103,16 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
       if (near) {
         priority = 70;
         headline = `${name(picked.teamId)} could help ${own ? "you" : subject.entrantName} gain ground on ${rivalName(near.entryId, near.label)}.`;
-        explanation = `A ${name(picked.teamId)} win is worth ${near.immediateDifference} more points to this bracket in this game.`;
+        explanation = `A win by ${name(picked.teamId)} would gain this bracket ${near.immediateDifference} ${near.immediateDifference === 1 ? "point" : "points"} on that rival.`;
       }
     }
     if (!priority && path) {
       const finalist = path.futurePicks.some((pick) => ["semifinal", "semifinals", "semi"].includes(pick.roundKey));
       if (finalist || path.futurePicks.length >= 2) {
         priority = finalist ? 72 : 60;
-        headline = finalist ? `${name(path.teamId)} needs a win to keep ${own ? "your" : `${subject.entrantName}’s`} finalist pick alive.`
+        headline = finalist ? `A loss by ${name(path.teamId)} would end ${own ? "your" : `${subject.entrantName}’s`} finalist pick.`
           : `${possessive} bracket has ${path.futurePicks.length} later picks riding on ${name(path.teamId)}.`;
-        explanation = `A loss would take ${path.currentFuturePoints} possible points from later rounds off the table.`;
+        explanation = `A loss would cost this bracket ${possiblePoints(path.immediatePointsIfWinner, path.currentFuturePoints)}.`;
       }
     }
     if (!priority && groupAvailable && picked) {
@@ -123,7 +124,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
         priority = 58;
         const rivalLabel = rivalName(rival.entryId, rival.label);
         headline = `${rivalLabel} needs ${name(picked.teamId)} to go farther.`;
-        explanation = `A loss would cost ${rivalLabel} ${rival.currentFuturePoints} possible points from later rounds${picked.currentFuturePoints ? `, compared with ${picked.currentFuturePoints} for this bracket` : ", while this bracket would lose only its pick for this game"}.`;
+        explanation = `A loss would cost ${rivalLabel} ${possiblePoints(rival.immediatePointsIfWinner, rival.currentFuturePoints)}, compared with ${possiblePoints(immediate, picked.currentFuturePoints)} for this bracket.`;
       }
     }
     if (!priority) return [];
@@ -132,7 +133,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     if (status !== "scheduled" && story.highlightedTeamId) {
       const leader = name(story.highlightedTeamId);
       const consequence = exact?.cards[story.highlightedTeamId] || explanation;
-      explanation = `${leader} ${status === "live" ? "are ahead" : "finished ahead"}.${consequence ? ` ${consequence}` : ""}`;
+      explanation = `${status === "live" ? `The lead belongs to ${leader}` : `${leader} finished ahead`}.${consequence ? ` ${consequence}` : ""}`;
     }
     if (explanation === headline) explanation = "";
     const participants = [a.team, b.team].map((team) => ({

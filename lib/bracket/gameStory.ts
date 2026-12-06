@@ -1,3 +1,4 @@
+import { implicationTeamName, pointLabel, possiblePoints } from "./implicationCopy";
 import type { ImplicationsResponse } from "./gameImplications.server";
 import type { LiveScoreGame } from "@/components/live-scores/LiveScoreCard";
 import { gameSignificance, type StoryCandidate } from "./gameSignificance";
@@ -12,7 +13,7 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
   const significance = gameSignificance(a, allowGroup);
   const own = subject.isAccountOwner, person = subject.entrantName;
   const who = own ? "You" : person, possessive = own ? "your" : `${person}’s`;
-  const team = (id: string) => data.teamNames[id] ?? id;
+  const team = (id: string) => implicationTeamName(data.teamNames, id);
   const entry = (id: number | null) => {
     if (id === subject.entryId) return own ? "You" : person;
     const row = data.subjects.find((row) => row.entryId === id);
@@ -20,9 +21,17 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
   };
   const entryPossessive = (id: number | null) => id === subject.entryId ? possessive : `${entry(id)}’s`;
   const personal = a.entryStates.find((row) => row.isSubject)!;
+  const pointsAtRisk = (teamId: string | undefined, entryId: number | null, futureOverride?: number) => {
+    const exposure = a.exposure.find((row) => row.teamId === teamId);
+    const pick = entryId === subject.entryId ? exposure : exposure?.rivalExposure?.find((row) => row.entryId === entryId);
+    const future = futureOverride ?? pick?.futurePicks.reduce((sum, row) => sum + row.points, 0) ?? 0;
+    const immediate = pick?.immediatePointsIfWinner ?? 0;
+    return immediate + future ? possiblePoints(immediate, future) : "";
+  };
   const describe = (candidate: StoryCandidate) => {
     const t = candidate.teamId ? team(candidate.teamId) : "";
     const id = candidate.entryIds?.[0] ?? subject.entryId;
+    const risk = pointsAtRisk(candidate.teamId, id, candidate.points);
     switch (candidate.kind) {
       case "low_impact": {
         const unanimous = allowGroup ? a.exposure.find((row) => row.selectedCount === a.totalEntries) : null;
@@ -33,12 +42,12 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
             : `${own ? "You don’t" : `${person} doesn’t`} have points left to win from this matchup.`, };
       }
       case "unique_champion": return { headline: id === subject.entryId ? `${own ? "You’re" : `${person} is`} the only one with ${t} winning it all.` : `${t} is ${entry(id)}’s championship gamble.`,
-        body: `${id === subject.entryId ? own ? "Your" : `${person}’s` : `${entry(id)}’s`} championship pick is the only one riding on ${t}. ${a.matchupConfirmed ? "A loss here would end it." : "If they reach this game, a loss would end it."}` };
-      case "personal_champion": return { headline: `${own ? "You’ve got" : `${person} has`} ${t} winning the whole thing.`, body: `${a.matchupConfirmed ? "Lose here" : "Reach this game and lose"}, and ${possessive} championship pick is gone.${a.isChampionship ? ` That selection is worth ${a.exposure.find((row) => row.teamId === candidate.teamId)?.immediatePointsIfWinner ?? 0} championship points.` : ""}` };
-      case "eliminated_interest": return { headline: `${own ? "You’re" : `${person} is`} out of points here. ${entry(id)} still has ${candidate.points} riding on ${t}.`, body: `Those are later picks that still depend on ${t} surviving${a.matchupConfirmed ? " this game" : " if they reach it"}.` };
+        body: `A loss by ${t}${a.matchupConfirmed ? "" : " in this matchup, if they advance,"} would end ${entryPossessive(id)} title pick${risk ? ` and cost ${risk}` : ""}.` };
+      case "personal_champion": return { headline: `${own ? "You’ve got" : `${person} has`} ${t} winning the whole thing.`, body: `${a.matchupConfirmed ? "A loss here" : "A loss here, if they advance,"} would end ${possessive} title pick${risk ? ` and cost ${risk}` : ""}.` };
+      case "eliminated_interest": return { headline: `${own ? "You’re" : `${person} is`} out of points here. ${entry(id)} still has ${candidate.points} riding on ${t}.`, body: `A loss${a.matchupConfirmed ? "" : " here, if they advance,"} would cost ${entry(id)} ${risk}.` };
       case "shared_dependency": return { headline: `${own ? "You need" : `${person} needs`} ${t} here. ${entry(id)} has even more riding on them.`,
-        body: `${entry(id)} has ${candidate.points} points in later ${t} picks.${a.exposure.find((row) => row.teamId === candidate.teamId)?.championEntries?.some((row) => row.entryId === id && row.alive) ? ` That includes ${entryPossessive(id)} championship pick.` : ""}${!a.matchupConfirmed ? ` These picks depend on ${t} reaching this game first.` : ""}` };
-      case "elimination_threat": return { headline: `${t} losing would take several of ${entryPossessive(id)} picks with them.`, body: `${candidate.points} points from later wins would be lost, beyond anything awarded in this game.${!a.matchupConfirmed ? ` That is conditional on ${t} reaching this matchup.` : ""}` };
+        body: `A loss would cost ${entry(id)} ${risk}.${a.exposure.find((row) => row.teamId === candidate.teamId)?.championEntries?.some((row) => row.entryId === id && row.alive) ? ` That includes ${entryPossessive(id)} championship pick.` : ""}${!a.matchupConfirmed ? ` These picks depend on ${t} reaching this game first.` : ""}` };
+      case "elimination_threat": return { headline: `${t} losing would take several of ${entryPossessive(id)} picks with them.`, body: `That loss would cost ${entry(id)} ${risk}.${!a.matchupConfirmed ? ` That is conditional on ${t} reaching this matchup.` : ""}` };
       case "unique_pick": return { headline: `${entry(id)} ${id === subject.entryId && own ? "stand" : "stands"} alone on ${t}.`, body: `Nobody else picked them to win this game${a.matchupConfirmed ? "." : ", if they get here."}` };
       case "consensus": return { headline: `The whole Group is with ${t} on this one.`, body: !a.matchupConfirmed ? `Everyone picked ${t} at this round, if they get here.` : a.futureSplits.length ? `Their picks part ways in the ${round(a.futureSplits[0].roundKey)}.` : a.outcomes.some((row) => !row.sameImmediatePoints) ? "They agree on the winner, but that pick is worth different points in their entries." : "This game awards the same points to every entry under either result." };
       case "conflict": {
@@ -48,8 +57,8 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
       case "personal_path": {
         const p = a.personalPath!;
         return { headline: p.nextLoss?.nextRound ? `${t} is ${possessive} pick for this game, then ${team(p.nextLoss.pickedWinnerId)} takes over.`
-          : p.futureWins.length ? `${t} has a longer road in ${possessive} bracket.` : `${own ? "You’ve" : `${person} has`} picked ${t} here.`,
-          body: p.futureWins.length ? `${own ? "You have" : `${person} has`} them through the ${round(p.lastSelectedWin!.roundKey)}${p.nextLoss ? `, then ${team(p.nextLoss.pickedWinnerId)} in the ${round(p.nextLoss.roundKey)}` : ""}. ${p.additionalPoints} more points depend on those later wins.` : `${a.exposure.find((row) => row.teamId === p.teamId)?.immediatePointsIfWinner ?? 0} points are available for that pick in this game.` };
+          : p.futureWins.length ? `${who} ${own ? "need" : "needs"} ${t} to go farther.` : `${own ? "You’ve" : `${person} has`} picked ${t} here.`,
+          body: p.futureWins.length ? `${own ? "You have" : `${person} has`} them through the ${round(p.lastSelectedWin!.roundKey)}${p.nextLoss ? `, then ${team(p.nextLoss.pickedWinnerId)} in the ${round(p.nextLoss.roundKey)}` : ""}. A loss here would cost ${possiblePoints(p.pointsAtRisk - p.additionalPoints, p.additionalPoints)}.` : `That pick is worth ${pointLabel(a.exposure.find((row) => row.teamId === p.teamId)?.immediatePointsIfWinner ?? 0)}.` };
       }
       default: return { headline: "Official result", body: "" };
     }
@@ -77,8 +86,8 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
   if (official) {
     const winner = a.officialWinner!;
     if (a.isChampionship) {
-      main = { headline: `${team(winner)} are national champions.`, body: personal.championPick === winner
-        ? `${who} picked the champion and earned ${a.subject.gamePointsEarned} championship points.`
+      main = { headline: `${team(winner)} won the national championship.`, body: personal.championPick === winner
+        ? `${who} picked the champion and earned ${pointLabel(a.subject.gamePointsEarned)} in the championship.`
         : `${own ? "You had" : `${person} had`} ${personal.championPick ? team(personal.championPick) : "no team"} winning it all. The final added no points to ${possessive} bracket.` };
       const officialScore = data.game?.officialChampionshipScore;
       championship = { champion: team(winner), runnerUp: a.championship.runnerUp ? team(a.championship.runnerUp) : null,
@@ -101,7 +110,7 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
     } else {
       const lost = a.outcomes.find((outcome) => outcome.confirmed)!;
       const titleLosses = allowGroup ? a.exposure.find((row) => row.teamId === lost.loserTeamId)?.championEntries?.filter((row) => row.aliveBefore) ?? [] : [];
-      main = { headline: titleLosses.length ? `${team(winner)} won. ${join(titleLosses.map((row) => entryPossessive(row.entryId)))} championship ${titleLosses.length === 1 ? "pick is" : "picks are"} out.` : `${team(winner)} won. ${who} earned ${a.subject.gamePointsEarned} points.`,
+      main = { headline: titleLosses.length ? `${team(winner)} won. ${join(titleLosses.map((row) => entryPossessive(row.entryId)))} championship ${titleLosses.length === 1 ? "pick is" : "picks are"} out.` : `${team(winner)} won. ${who} earned ${pointLabel(a.subject.gamePointsEarned)}.`,
         body: "" };
       if (allowGroup) for (const rival of [...(lost.rivals ?? [])].filter((row) => row.futureCeilingLost > 0).sort((a, b) => b.futureCeilingLost - a.futureCeilingLost).slice(0, 2))
         recap.push(`${entry(rival.entryId)} lost ${rival.futureCeilingLost} possible points from later ${team(lost.loserTeamId)} picks.`);
@@ -123,24 +132,24 @@ export function gameStory(data: ImplicationsResponse, provider?: LiveScoreGame |
     if (threatened.length) {
       const names = join(threatened.map((row) => entryPossessive(row.entryId)));
       const single = threatened.length === 1;
+      const risk = single ? pointsAtRisk(loser, threatened[0].entryId) : "";
       const title = `${names.charAt(0).toUpperCase()}${names.slice(1)} championship ${single ? "pick" : "picks"}`;
       main = {
         headline: `${title} ${single ? "is" : "are"} in trouble.`,
-        body: `${ifConfirmed}, a ${team(loser)} loss would end ${single ? "that pick" : "those picks"}.`,
+        body: `${ifConfirmed}, a loss by ${team(loser)} would end ${single ? "that pick" : "those picks"}${risk ? ` and cost ${risk}` : ""}.`,
       };
       supports = [];
     } else if (outcome?.subject.futureCeilingLost) {
       main = {
         headline: `${own ? "Your" : `${person}’s`} later ${team(loser)} picks are at risk.`,
-        body: showOutcomes ? `A ${team(loser)} loss would end those picks.`
-          : `${ifConfirmed}, those picks would lose ${outcome.subject.futureCeilingLost} points of potential.`,
+        body: `${ifConfirmed}, this bracket would lose ${pointsAtRisk(loser, subject.entryId, outcome.subject.futureCeilingLost)}.`,
       };
       supports = [];
     } else if (outcome && !significance.lowImpact && a.subject.eligibleToScore && a.subject.pick) {
       main = {
         headline: outcome.subject.immediatePoints ? `${own ? "Your" : `${person}’s`} ${team(apparentWinner)} pick is on track.`
           : `${own ? "Your" : `${person}’s`} ${team(loser)} pick ${phase === "live" ? "needs a comeback" : "is set to miss"}.`,
-        body: showOutcomes ? "" : `${ifConfirmed}, ${own ? "you" : person} would earn ${outcome.subject.immediatePoints} points from this game.`,
+        body: showOutcomes ? "" : `${ifConfirmed}, ${own ? "you" : person} would earn ${pointLabel(outcome.subject.immediatePoints)} in this game.`,
       };
       supports = [];
     }

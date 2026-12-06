@@ -40,7 +40,7 @@ test('shared interest recognizes a rival’s materially larger future dependence
   const story = gameStory(setup('shared').data);
   assert.equal(story.significance.primary.kind, 'shared_dependency');
   assert.match(story.main.headline, /You need River Rebels.*Jordan.*more riding/);
-  assert.match(story.main.body, /140 points.*championship pick/);
+  assert.match(story.main.body, /150 possible points.*10 in this game and 140 in later rounds.*championship pick/);
 });
 test('an eliminated personal selection pivots to meaningful rival stakes', () => {
   const story = gameStory(setup('eliminated').data);
@@ -68,7 +68,7 @@ test('live lead and provider final are conditional; refreshed scores are ID-matc
   const liveProvider = sim.simulationMatchup(live, gameId).provider;
   const story = gameStory(data, liveProvider);
   assert.match(story.main.headline, /Jordan’s championship pick is in trouble/);
-  assert.match(story.main.body, /If the lead holds, a River Rebels loss would end that pick/);
+  assert.match(story.main.body, /If the lead holds, a loss by River Rebels would end that pick/);
   const final = sim.transitionSimulation(live, gameId, 'provider_final', 'sim-team-9');
   const pending = gameStory(sim.simulationResponse(final, gameId, { entryId: 2 }), sim.simulationMatchup(final, gameId).provider);
   assert.match(pending.main.headline, /Jordan’s championship pick is in trouble/);
@@ -112,13 +112,13 @@ test('championship official result celebrates winner/runner-up, correct picks an
   assert.equal(story.championship.champion, 'Harbor Bears');
   assert.equal(story.championship.runnerUp, 'Summit Eagles');
   assert.ok(story.championship.score);
-  assert.match(story.main.headline, /Harbor Bears are national champions/);
+  assert.match(story.main.headline, /Harbor Bears won the national championship/);
   assert.match(story.main.body, /Summit Eagles.*final added no points/);
   assert.equal(story.finalPosition.rank, 3);
   assert.equal(story.finalPosition.earned, 200);
   assert.match(story.recap.join(' '), /You finished tied #3.*Casey and Taylor shared first place/);
   const correct = gameStory(sim.simulationResponse(p.state, 'champ', { entryId: 4 }));
-  assert.match(correct.main.body, /Taylor picked the champion and earned 80 championship points/);
+  assert.match(correct.main.body, /Taylor picked the champion and earned 80 points in the championship/);
   assert.equal(correct.finalPosition.rank, 1);
   assert.doesNotMatch(JSON.stringify(story), /out of points here|scoring ceiling|win probability/);
 });
