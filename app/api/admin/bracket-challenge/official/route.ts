@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { syncClaimedBracketCompetition } from "@/lib/bracket/backgroundSync.server";
 import { bracketLiveScoresMappingState } from "@/lib/bracket/liveScores.server";
-import { fetchBracketPostseasonEvents, type NcaaEspnGame } from "@/lib/providers/ncaa";
+import { fetchNcaaEspnTeamDirectory, fetchBracketPostseasonEvents, type NcaaEspnGame } from "@/lib/providers/ncaa";
 import { bracketScoringPending } from "@/lib/bracket/resultReadiness";
 import { matchBracketEvents, type DiscoveryEvent } from "@/lib/bracket/eventDiscovery";
-import { cfpDiscoveryDateRange, fetchCfpDiscoveryEvents } from "@/lib/providers/cfpEventDiscovery.server";
+import { cfpDiscoveryDateRange, fetchCfpDiscoveryEvents, fetchCfpPostseasonDiscoveryEvents } from "@/lib/providers/cfpEventDiscovery.server";
+import { buildCfpImport, readCfpSeedings } from "@/lib/bracket/tournamentImport";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export async function GET(request: Request) {
@@ -32,6 +33,28 @@ export async function GET(request: Request) {
     game.source_a_team_id ?? gameById.get(game.source_a_game_id)?.winner_team_id ?? null,
     game.source_b_team_id ?? gameById.get(game.source_b_game_id)?.winner_team_id ?? null,
   ];
+  if (new URL(request.url).searchParams.get("importBracket") === "1") {
+    if (competition.data.status !== "setup") {
+      return NextResponse.json({ error: "Official bracket import is available in Setup." }, { status: 409, headers });
+    }
+    try {
+      const [directory, postseason, rankings] = await Promise.all([
+        fetchNcaaEspnTeamDirectory(2026),
+        fetchCfpPostseasonDiscoveryEvents(2026),
+        fetch("https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings", {
+          cache: "no-store", signal: AbortSignal.timeout(12_000),
+        }).then((response) => response.ok ? response.json() : null).catch(() => null),
+      ]);
+      const teams = readCfpSeedings(rankings ?? {}, 2026, "2026-12-06", directory);
+      return NextResponse.json(buildCfpImport(games.data.map((game) => ({
+        key: game.game_key, round: game.round_key,
+        seeds: [game.source_a_seed, game.source_b_seed].filter((seed): seed is number => seed != null),
+        site: game.metadata?.site ?? "", eventId: game.provider_event_id,
+      })), teams, new Map(seeded.data.map((team) => [team.seed, team.provider_team_id])), postseason), { headers });
+    } catch {
+      return NextResponse.json({ error: "ESPN bracket data is temporarily unavailable. Try again or continue with manual setup." }, { status: 502, headers });
+    }
+  }
   if (new URL(request.url).searchParams.get("discoverBindings") === "1") {
     let dates;
     try {
@@ -41,7 +64,7 @@ export async function GET(request: Request) {
     }
     if (!dates) return NextResponse.json({ error: "Save the tournament kickoffs before finding ESPN games." }, { status: 400, headers });
     try {
-      const events = await fetchCfpDiscoveryEvents(dates);
+      const events = await fetchCfpDiscoveryEvents(dates, 2026);
       return NextResponse.json(matchBracketEvents(games.data.map((game) => ({
         key: game.game_key, kickoff: game.scheduled_at, site: game.metadata?.site ?? "",
         eventId: game.provider_event_id, teamIds: participants(game).filter((id): id is string => Boolean(id)),
@@ -65,7 +88,7 @@ export async function GET(request: Request) {
     try {
       const dates = cfpDiscoveryDateRange(games.data.map((game) => game.scheduled_at));
       if (dates) {
-        placeholders = await fetchCfpDiscoveryEvents(dates);
+        placeholders = await fetchCfpDiscoveryEvents(dates, 2026);
         events ??= [];
       }
     } catch {

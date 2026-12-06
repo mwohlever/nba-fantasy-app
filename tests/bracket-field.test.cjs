@@ -77,3 +77,17 @@ test("NCAA ESPN directory normalization preserves the Pick'em team identity shap
     { id: "194", displayName: "Ohio State Buckeyes", abbreviation: "OSU", logo: "https://example.test/osu.png" },
   ]);
 });
+
+test("FBS standings include nested divisions and preserve ESPN team IDs and logos", () => {
+  const { normalizeNcaaEspnFbsStandings } = require("../lib/providers/ncaaTeams.ts");
+  const team = (id, displayName) => ({ team: { id, displayName, logos: [{ href: `https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.png` }] } });
+  const tennessee = team("2633", "Tennessee Volunteers");
+  const texasTech = team("2641", "Texas Tech Red Raiders");
+  const troy = team("2653", "Troy Trojans");
+  const teams = normalizeNcaaEspnFbsStandings({ children: [
+    { standings: { entries: [tennessee, texasTech] } },
+    { children: [{ standings: { entries: [troy, tennessee] } }] },
+  ] });
+  assert.deepEqual(teams.map(({ id, displayName, logo }) => [id, displayName, logo]),
+    [tennessee, texasTech, troy].map(({ team }) => [team.id, team.displayName, team.logos[0].href]));
+});

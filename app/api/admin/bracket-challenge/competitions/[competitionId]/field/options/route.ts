@@ -24,11 +24,8 @@ export async function GET(
 
     const { competitionId: rawCompetitionId } = await context.params;
     const competitionId = parseCompetitionId(rawCompetitionId);
-    // Keep this endpoint scoped to a real CFP competition, even though the
-    // provider directory itself is not competition-specific.
-    await assertCfpCompetition(competitionId);
-
-    const teams = await fetchNcaaEspnTeamDirectory();
+    const { season } = await assertCfpCompetition(competitionId);
+    const teams = await fetchNcaaEspnTeamDirectory(season);
     return NextResponse.json(
       {
         teams: teams.map((team) => ({

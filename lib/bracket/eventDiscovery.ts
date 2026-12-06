@@ -4,6 +4,8 @@ export type DiscoveryEvent = {
   kickoff: string;
   teamIds: string[];
   notes: string[];
+  venue?: string;
+  timeConfirmed?: boolean;
 };
 
 export type DiscoverySlot = {

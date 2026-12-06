@@ -19,8 +19,28 @@ export function normalizeNcaaEspnTeamDirectory(payload: any): NcaaEspnDirectoryT
     ),
   );
 
+  return normalizeTeams(entries);
+}
+
+type FbsStandingsGroup = {
+  standings?: { entries?: { team?: unknown }[] };
+  children?: FbsStandingsGroup[];
+};
+
+function standingsEntries(group: FbsStandingsGroup): unknown[] {
+  return [
+    ...(group.standings?.entries ?? []),
+    ...(group.children ?? []).flatMap(standingsEntries),
+  ];
+}
+
+export function normalizeNcaaEspnFbsStandings(payload: FbsStandingsGroup) {
+  return normalizeTeams(standingsEntries(payload));
+}
+
+function normalizeTeams(entries: unknown[]): NcaaEspnDirectoryTeam[] {
   const byId = new Map<string, NcaaEspnDirectoryTeam>();
-  for (const entry of entries) {
+  for (const entry of entries as any[]) {
     const team = entry?.team ?? entry;
     const id = team?.id != null ? String(team.id).trim() : "";
     const displayName = typeof team?.displayName === "string" ? team.displayName.trim() : "";

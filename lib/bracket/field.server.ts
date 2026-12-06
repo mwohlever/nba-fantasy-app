@@ -23,7 +23,7 @@ export type { BracketFieldTeamInput } from "@/lib/bracket/field";
 export async function assertCfpCompetition(competitionId: number) {
   const { data, error } = await supabaseAdmin
     .from("bracket_competitions")
-    .select("id, format_key, status")
+    .select("id, format_key, status, season")
     .eq("id", competitionId)
     .maybeSingle();
 
@@ -32,7 +32,7 @@ export async function assertCfpCompetition(competitionId: number) {
   if (data.format_key !== "cfp") {
     throw new Error("This field editor currently supports CFP competitions only.");
   }
-  return { status: String(data.status) };
+  return { status: String(data.status), season: Number(data.season) };
 }
 
 export async function getBracketCompetitionField(
@@ -76,9 +76,16 @@ export async function saveCfpCompetitionField(
   teams: BracketFieldTeamInput[],
 ) {
   const normalized = normalizeCfpField(teams);
-  const directory = await fetchNcaaEspnTeamDirectory();
+  const { season } = await assertCfpCompetition(competitionId);
+  const [directory, savedField] = await Promise.all([
+    fetchNcaaEspnTeamDirectory(season),
+    getBracketCompetitionField(competitionId),
+  ]);
+  const savedBySeed = new Map(savedField.map((team) => [team.seed, team]));
   const directoryById = new Map(directory.map((team) => [team.id, team]));
   const enriched = normalized.map((team) => {
+    const savedTeam = savedBySeed.get(team.seed);
+    if (savedTeam?.providerTeamId === team.providerTeamId) return savedTeam;
     const providerTeam = directoryById.get(team.providerTeamId);
     if (!providerTeam) {
       throw new Error(`ESPN college-football team ${team.providerTeamId} is not in the FBS directory.`);

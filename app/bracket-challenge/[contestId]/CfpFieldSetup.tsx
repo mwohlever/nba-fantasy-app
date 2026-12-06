@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from "react";
 
 type TeamOption = {
   providerTeamId: string;
@@ -10,6 +10,7 @@ type TeamOption = {
 };
 
 type FieldTeam = TeamOption & { seed: number };
+export type CfpFieldSetupHandle = { applyImportedTeams: (teams: FieldTeam[]) => number[] | null };
 
 const emptyField = (): FieldTeam[] =>
   Array.from({ length: 12 }, (_, index) => ({
@@ -20,7 +21,7 @@ const emptyField = (): FieldTeam[] =>
     logoUrl: null,
   }));
 
-export default function CfpFieldSetup({ competitionId, onSaved, onDirtyChange }: { competitionId: number; onSaved?: (seeded: number) => void; onDirtyChange?: (dirty: boolean) => void }) {
+export default function CfpFieldSetup({ competitionId, onSaved, onDirtyChange, ref }: { competitionId: number; onSaved?: (seeded: number) => void; onDirtyChange?: (dirty: boolean) => void; ref?: Ref<CfpFieldSetupHandle> }) {
   const [field, setField] = useState<FieldTeam[]>(emptyField);
   const [savedField, setSavedField] = useState<FieldTeam[]>(emptyField);
   const [options, setOptions] = useState<TeamOption[]>([]);
@@ -73,6 +74,21 @@ export default function CfpFieldSetup({ competitionId, onSaved, onDirtyChange }:
     && selectedIds.size === 12;
   const dirty = JSON.stringify(field) !== JSON.stringify(savedField);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+
+  useImperativeHandle(ref, () => ({
+    applyImportedTeams(teams) {
+      if (loading || saving) return null;
+      setField((current) => current.map((team) => {
+        if (team.providerTeamId) return team;
+        return teams.find((candidate) => candidate.seed === team.seed &&
+          !current.some((assigned) => assigned.providerTeamId === candidate.providerTeamId)) ?? team;
+      }));
+      return teams.filter((candidate) => {
+        const assigned = field.find((team) => team.seed === candidate.seed);
+        return assigned?.providerTeamId && assigned.providerTeamId !== candidate.providerTeamId;
+      }).map(({ seed }) => seed);
+    },
+  }), [field, loading, saving]);
 
   function chooseTeam(seed: number, providerTeamId: string) {
     const option = options.find((team) => team.providerTeamId === providerTeamId);
@@ -134,9 +150,12 @@ export default function CfpFieldSetup({ competitionId, onSaved, onDirtyChange }:
               <input type="search" value={searchBySeed[team.seed] ?? ""} onChange={(event) => setSearchBySeed((current) => ({ ...current, [team.seed]: event.target.value }))} placeholder="Search" className="w-20 shrink-0 border-0 bg-transparent text-xs text-slate-200 outline-none placeholder:text-slate-500" aria-label={`Search ESPN teams for CFP seed ${team.seed}`} />
               <select value={team.providerTeamId} onChange={(event) => chooseTeam(team.seed, event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-white outline-none" aria-label={`CFP seed ${team.seed} ESPN team`}>
                 <option value="">Select ESPN team…</option>
+                {team.providerTeamId && !options.some((option) => option.providerTeamId === team.providerTeamId) &&
+                  <option value={team.providerTeamId}>{team.displayName} (saved)</option>}
                 {options.filter((option) => {
                   const query = (searchBySeed[team.seed] ?? "").trim().toLowerCase();
-                  return !query || `${option.displayName} ${option.abbreviation ?? ""}`.toLowerCase().includes(query);
+                  return option.providerTeamId === team.providerTeamId ||
+                    !query || `${option.displayName} ${option.abbreviation ?? ""}`.toLowerCase().includes(query);
                 }).map((option) => (
                   <option key={option.providerTeamId} value={option.providerTeamId} disabled={selectedIds.has(option.providerTeamId) && option.providerTeamId !== team.providerTeamId}>
                     {option.displayName}{option.abbreviation ? ` (${option.abbreviation})` : ""}

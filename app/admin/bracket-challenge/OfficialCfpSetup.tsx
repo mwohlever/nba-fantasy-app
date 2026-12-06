@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
-import CfpFieldSetup from "@/app/bracket-challenge/[contestId]/CfpFieldSetup";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import CfpFieldSetup, { type CfpFieldSetupHandle } from "@/app/bracket-challenge/[contestId]/CfpFieldSetup";
 import { bracketDeadlineFromLocalInput, bracketDeadlineToLocalInput } from "@/lib/bracket/deadlineInput";
+import type { ImportEvent, TournamentImport } from "@/lib/bracket/tournamentImport";
 import type { EventDiscovery } from "@/lib/bracket/eventDiscovery";
 import { bracketRoundLabel } from "@/lib/bracket/contestDefaults";
 
@@ -61,6 +62,9 @@ export default function OfficialCfpSetup() {
   const [notice, setNotice] = useState("");
   const [discovery, setDiscovery] = useState<EventDiscovery | null>(null);
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const [importPreview, setImportPreview] = useState<TournamentImport | null>(null);
+  const fieldEditor = useRef<CfpFieldSetupHandle>(null);
+  const [importChoices, setImportChoices] = useState<Record<string, string>>({});
   const [correction, setCorrection] = useState<{ key: string; updatedAt: string; homeTeamId: string; homeScore: string; awayScore: string } | null>(null);
 
   useEffect(() => {
@@ -120,6 +124,72 @@ export default function OfficialCfpSetup() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function previewOfficialBracket() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`${endpoint}?importBracket=1`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setImportPreview(result);
+      setImportChoices({});
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to preview the official CFP bracket.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applyImport() {
+    if (!importPreview) return;
+    const pending = new Map<string, ImportEvent>();
+    const issues: string[] = [];
+    for (const game of games) {
+      const row = importPreview.games.find(({ key }) => key === game.key);
+      const choice = importChoices[game.key];
+      const candidate = choice !== undefined ? row?.candidates.find(({ id }) => id === choice) : row?.suggested;
+      if (!candidate) continue;
+      if ((game.eventId && game.eventId !== candidate.id) ||
+          (game.site && candidate.site && game.site.trim().toLowerCase() !== candidate.site.toLowerCase()) ||
+          (game.kickoff && candidate.kickoff && Date.parse(game.kickoff) !== Date.parse(candidate.kickoff))) {
+        issues.push(`${game.key} conflicts with an existing value. Review it in the schedule editor.`);
+      } else {
+        pending.set(game.key, candidate);
+      }
+    }
+    for (const [key, candidate] of pending) {
+      if (games.some((game) => game.key !== key && game.eventId === candidate.id) ||
+          [...pending].some(([other, event]) => other !== key && event.id === candidate.id)) {
+        setError("Each ESPN event can only be assigned to one bracket path. Review the import selections.");
+        return;
+      }
+    }
+    const conflictingSeeds = fieldEditor.current?.applyImportedTeams(importPreview.teams);
+    if (!conflictingSeeds) {
+      setError("Wait for the field editor to finish loading, then apply the preview.");
+      return;
+    }
+    if (conflictingSeeds.length) {
+      issues.push(`Existing teams at seeds ${conflictingSeeds.join(", ")} differ from ESPN. Review the field and game paths manually.`);
+      for (const key of pending.keys()) {
+        if (games.find((game) => game.key === key)?.round !== "championship") pending.delete(key);
+      }
+    }
+    if (pending.size) {
+      setGames((current) => current.map((game) => {
+        const candidate = pending.get(game.key);
+        return candidate ? { ...game, eventId: game.eventId || candidate.id, site: game.site || candidate.site,
+          kickoff: game.kickoff || candidate.kickoff } : game;
+      }));
+      setDirty(true);
+      setDiscovery(null);
+      setChoices({});
+    }
+    setError(issues.join(" "));
+    setNotice("Import copied into the editable form. Review the field and schedule, then save each.");
   }
 
   async function verifyBindings() {
@@ -241,7 +311,37 @@ export default function OfficialCfpSetup() {
     {data && !data.competition && <button type="button" className={buttonClass} disabled={busy} onClick={() => void act("create")}>Create official tournament in setup</button>}
     {data?.competition && <>
       <p className="text-sm">Status <strong className="capitalize">{data.competition.status.replaceAll("_", " ")}</strong> · {seeded} of 12 seeds saved</p>
-      {setup && <CfpFieldSetup competitionId={data.competition.id} onSaved={setSeeded} onDirtyChange={setFieldDirty} />}
+      {setup && <section aria-label="Import official CFP bracket" className="space-y-2 border-t border-slate-700 pt-3">
+        <button type="button" className={buttonClass} disabled={busy} onClick={() => void previewOfficialBracket()}>
+          {importPreview ? "Refresh official CFP bracket preview" : "Import Official CFP Bracket"}
+        </button>
+        {importPreview && <>
+          <p className="text-sm text-slate-300">Review ESPN’s data and select games for any unresolved paths. Applying the preview fills blank fields. Use the field and schedule editors to change existing values.</p>
+          {importPreview.issues.map((issue) => <p key={issue} className="text-sm text-amber-300">{issue}</p>)}
+          <ol className="grid gap-x-4 text-sm sm:grid-cols-2">
+            {importPreview.teams.map((team) => <li key={team.seed}>Seed {team.seed} · {team.displayName}</li>)}
+          </ol>
+          {importPreview.games.map((game) => {
+            const row = games.find(({ key }) => key === game.key);
+            const value = importChoices[game.key] ?? game.suggested?.id ?? "";
+            const selected = game.candidates.find(({ id }) => id === value);
+            return <div key={game.key} className="grid gap-1 border-t border-slate-800 pt-2 text-xs">
+              <label>
+                <strong>{game.key} · {row?.sources.join(" vs. ")}</strong>
+                <select className={inputClass} value={value} disabled={busy || !game.candidates.length}
+                  onChange={(event) => setImportChoices((current) => ({ ...current, [game.key]: event.target.value }))}>
+                  <option value="">Leave for manual setup</option>
+                  {game.candidates.map((event) => <option key={event.id} value={event.id}>{event.label} · {event.kickoff ? new Date(event.kickoff).toLocaleString() : "Time TBD"} · ESPN {event.id}</option>)}
+                </select>
+              </label>
+              {selected && <p className="text-slate-300">{selected.kickoff ? new Date(selected.kickoff).toLocaleString() : "Kickoff time unconfirmed"}{selected.site && ` · ${selected.site}`}</p>}
+              {game.issue && !game.suggested && <p className="text-amber-300">{game.issue}</p>}
+            </div>;
+          })}
+          <button type="button" className={buttonClass} disabled={busy} onClick={applyImport}>Apply preview to form</button>
+        </>}
+      </section>}
+      {setup && <CfpFieldSetup competitionId={data.competition.id} onSaved={setSeeded} onDirtyChange={setFieldDirty} ref={fieldEditor} />}
       <form className="space-y-3 border-t border-slate-700 pt-3" onSubmit={saveSchedule}>
         <h3 className="font-semibold">Kickoffs, bowls, and ESPN events</h3>
         {setup && <p className="text-sm text-slate-300">Enter all kickoffs in your local time. Assign each bowl to its official bracket path.</p>}

@@ -2,7 +2,7 @@ import { possessionTeamId } from "@/lib/live-scores/possession";
 import { normalizeBroadcast } from "@/lib/live-scores/metadata";
 import { selectFootballOdds as selectNcaaOdds } from "@/lib/live-scores/odds";
 import {
-  normalizeNcaaEspnTeamDirectory,
+  normalizeNcaaEspnFbsStandings,
   type NcaaEspnDirectoryTeam,
 } from "@/lib/providers/ncaaTeams";
 export { selectFootballOdds as selectNcaaOdds } from "@/lib/live-scores/odds";
@@ -70,22 +70,22 @@ export type NcaaEspnWeek = {
   };
 };
 
-/**
- * Broad FBS directory for server-side admin tooling. This preserves the same
- * ESPN IDs/name/abbreviation/logo semantics used by NCAA Pick'em scoreboards.
- */
-export async function fetchNcaaEspnTeamDirectory(): Promise<NcaaEspnDirectoryTeam[]> {
-  const params = new URLSearchParams({ groups: "80", limit: "500" });
-  const response = await fetch(`${ESPN_CFB_BASE}/teams?${params.toString()}`, {
-    cache: "no-store",
-    headers: { Accept: "application/json" },
-  });
+/** ESPN's season standings identify FBS members, including independents and divisions. */
+export async function fetchNcaaEspnTeamDirectory(season: number): Promise<NcaaEspnDirectoryTeam[]> {
+  const params = new URLSearchParams({ group: "80", season: String(season) });
+  const response = await fetch(
+    `https://site.api.espn.com/apis/v2/sports/football/college-football/standings?${params}`,
+    { cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12_000) },
+  );
+  if (!response.ok) throw new Error(`ESPN FBS team directory failed: ${response.status}`);
 
-  if (!response.ok) {
-    throw new Error(`ESPN NCAA team directory failed: ${response.status}`);
+  const payload = await response.json();
+  if (String(payload?.id) !== "80" || Number(payload?.season?.year) !== season) {
+    throw new Error(`ESPN did not return FBS standings for ${season}.`);
   }
-
-  return normalizeNcaaEspnTeamDirectory(await response.json());
+  const teams = normalizeNcaaEspnFbsStandings(payload);
+  if (!teams.length) throw new Error(`ESPN returned no FBS teams for ${season}.`);
+  return teams;
 }
 
 type RankingResult = {
