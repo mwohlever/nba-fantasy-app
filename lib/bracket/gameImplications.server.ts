@@ -175,17 +175,17 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
   if (request.watch) {
     const upcoming = detail.games.filter((row) => row.status !== "final");
     result.watchGames = [];
-    if (!upcoming.length || !Object.values(picks).some(Boolean)) return result;
+    if (!upcoming.length || (!scenarioInput && !Object.values(picks).some(Boolean))) return result;
     const currentScores = new Map([viewedEntry, ...(frozenEntries ?? [])].map((entry) =>
       [entry, scoreBracket(topology, entry.picks, results, entry.rules)]));
     const resolved = upcoming.filter((row) => resolveBracketGame(topology, row.gameKey, results).teamIds.every(Boolean));
     const scenarios = scenarioInput ? analyzeUpcomingCompetitionScenarios(scenarioInput, resolved.map((row) => row.gameKey)) : null;
     const { buildBracketLiveScoresModel, getBracketLiveScoresForDetail } = await import("./liveScores.server");
-    const shouldCheckProvider = upcoming.some((row) => row.providerEventId &&
+    const shouldCheckProvider = resolved.some((row) => row.providerEventId &&
       (row.status === "in_progress" || !row.scheduledAt || Date.parse(row.scheduledAt) <= evaluatedAt.getTime()));
     const live = shouldCheckProvider ? await getBracketLiveScoresForDetail(detail)
       : buildBracketLiveScoresModel({ detail, providerGames: [], providerAvailable: false });
-    result.watchGames = rankGamesToWatch(upcoming.flatMap((row) => {
+    result.watchGames = rankGamesToWatch(resolved.flatMap((row) => {
       const matchup = live.games.find((item) => item.gameKey === row.gameKey);
       return matchup ? [{
         response: { ...result, subjects: allSubjects, game: gameSummary(row), analysis: analyze(row.gameKey, currentScores),

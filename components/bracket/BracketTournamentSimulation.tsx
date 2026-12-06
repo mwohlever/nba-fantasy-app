@@ -74,9 +74,8 @@ export default function BracketTournamentSimulation() {
         {!ready ? <p className="text-xs text-amber-200">Finalize the earlier games to establish the participants, or use the feeder-results button. Future matchups remain conditional until then.</p> : null}
         {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
       </section>
-      <GamesToWatchPanel games={watch.games} subjects={watch.subjects} selected={watch.subject} onSelect={onSelectionChange}
-        message={watch.games.length ? undefined : "No upcoming games stand out for this bracket right now."}
-        onOpen={(id) => { setGameId(id); setTab("implications"); setShowGame(true); }} />
+      {watch.games.length ? <GamesToWatchPanel games={watch.games} subjects={watch.subjects} selected={watch.subject} onSelect={onSelectionChange}
+        onOpen={(id) => { setGameId(id); setTab("implications"); setShowGame(true); }} /> : null}
       {showGame ? <BracketGameCenter contestId="cfp-simulation" gameId={gameId} game={data.provider} matchup={data.matchup}
         gameLabel={`${round(selected.roundKey)} · Game ${selected.gameOrder} · Simulation`} tab={tab} onTabChange={setTab}
         selection={{ entryId }} selectionRequested onSelectionChange={onSelectionChange} isolatedSource={isolatedSource}

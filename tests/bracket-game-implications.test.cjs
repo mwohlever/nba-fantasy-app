@@ -409,12 +409,28 @@ test('watch selection is restricted to owned brackets in the authorized contest,
     const watch = await getBracketGameImplications(user, 'contest1', { watch: true });
     assert.ok(watch.subjects.every(subject => subject.entrantId === 'managed'));
     assert.equal(watch.subject.entrantId, 'managed');
-    assert.ok(watch.watchGames.length);
+    assert.ok(watch.watchGames.every(game => game.gameId !== "final"));
     assert.ok('error' in await getBracketGameImplications(user, 'contest1', { watch: true, entryId: 1 }));
     if (!locked) assert.doesNotMatch(JSON.stringify(watch.watchGames), /Josh|Jordan/);
     activeLeague = 'league2';
     assert.equal(await getBracketGameImplications(user, 'contest1', { watch: true }), null);
   }
+});
+
+test('Watch leaves ordinary picks and unresolved matchups off the list before lock', async () => {
+  setup(false);
+  for (const row of tables.bracket_games) row.provider_event_id = null;
+  tables.bracket_competition_teams = ['A', 'B', 'C', 'D'].map((id, seed) => ({
+    competition_id: 1, provider_team_id: id, seed: seed + 1, display_name: id,
+  }));
+  const read = () => getBracketGameImplications(user, 'contest1', { watch: true });
+  assert.deepEqual((await read()).watchGames, []);
+  tables.bracket_master_picks.push({ master_bracket_id: 'm2', competition_id: 1, game_id: 3, picked_team_id: 'B' });
+  const { watchGames } = await read();
+  assert.deepEqual(watchGames.map(game => game.gameId), ['left']);
+  assert.match(watchGames[0].headline, /championship pick/i);
+  assert.match(watchGames[0].explanation, /possible points from later rounds/);
+  assert.doesNotMatch(JSON.stringify(watchGames), /Josh|Jordan/);
 });
 
 test('one official final advances the matchup, removes the Watch card and exposes pending scoring', async () => {

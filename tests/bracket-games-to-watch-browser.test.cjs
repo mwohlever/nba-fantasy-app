@@ -24,7 +24,7 @@ const schedule = (selected) => [1, 2, 3, 4].map(id => ({
 test('Home and Live Scores share the watch selection, hide empty lists, and discard stale responses', {
   skip: !enabled && 'Set Playwright module and Dev URL', timeout: 120000,
 }, async () => {
-  const browser = await require(modulePath).chromium.launch();
+  const browser = await require(modulePath).chromium.launch({ executablePath: process.env.BRACKET_CHROMIUM_PATH });
   try {
     for (const width of [390, 1024]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -67,8 +67,7 @@ test('Home and Live Scores share the watch selection, hide empty lists, and disc
       await watch.getByText('My bracket Game 1').waitFor();
       assert.equal(await watch.getByRole('link').count(), 3);
       assert.match(await watch.getByRole('link').first().getAttribute('href'), /gameId=r1-1&tab=implications&entryId=1/);
-      await watch.getByRole('button', { name: 'Show 1 more game' }).click();
-      assert.equal(await watch.getByRole('link').count(), 4);
+      assert.equal(await watch.getByRole('button', { name: /Show .*more/ }).count(), 0);
       const picker = watch.getByRole('combobox', { name: 'Recommendations for' });
       await picker.selectOption('managed:1');
       await started;
@@ -107,7 +106,7 @@ test('Home and Live Scores share the watch selection, hide empty lists, and disc
 test('simulator Watch evolves with live state, official results, and privacy', {
   skip: !enabled && 'Set Playwright module and Dev URL', timeout: 120000,
 }, async () => {
-  const browser = await require(modulePath).chromium.launch();
+  const browser = await require(modulePath).chromium.launch({ executablePath: process.env.BRACKET_CHROMIUM_PATH });
   try {
     for (const width of [390, 1024]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -124,7 +123,7 @@ test('simulator Watch evolves with live state, official results, and privacy', {
       await scenario.selectOption('exact-clinch');
       await watch.getByText('You can clinch first in this game.').waitFor();
       await lock.selectOption('before');
-      await watch.getByText('Your championship pick is on the line.').waitFor();
+      await watch.waitFor({ state: 'hidden' });
       assert.equal(await watch.getByText(/clinch first/).count(), 0);
       await lock.selectOption('after');
       await state.selectOption('live');
@@ -132,13 +131,13 @@ test('simulator Watch evolves with live state, official results, and privacy', {
       await state.selectOption('provider_final');
       await watch.getByText('Final · Updating brackets', { exact: true }).waitFor();
       await state.selectOption('official_final');
-      await watch.getByText(/No upcoming games/).waitFor();
+      await watch.waitFor({ state: "hidden" });
       await scenario.selectOption('watch-upset');
       await watch.getByText(/stands alone/).first().waitFor();
       await watch.getByRole('combobox', { name: 'Recommendations for' }).selectOption('sim-entrant-1:1');
       assert.equal(await watch.getByText(/Casey’s bracket stands alone/).count(), 0);
       await scenario.selectOption('quiet');
-      await watch.getByText(/No upcoming games/).waitFor();
+      await watch.waitFor({ state: "hidden" });
       assert.ok(await page.locator('body').evaluate(element => element.scrollWidth <= innerWidth));
       assert.deepEqual(requests, []);
       await page.close();

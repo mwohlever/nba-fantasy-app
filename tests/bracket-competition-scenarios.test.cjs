@@ -155,7 +155,8 @@ test('watch order emphasizes live bracket stakes, ignores quiet games, and keeps
   assert.deepEqual(sim.simulationWatch(sim.loadSimulationPreset('quiet').state, 1, false).games, []);
   const upset = sim.loadSimulationPreset('watch-upset');
   assert.ok(sim.simulationWatch(upset.state, upset.entryId, false).games.some(game => /stands alone/.test(game.headline)));
-  const unresolved = sim.simulationWatch(sim.initialSimulationState(), 1, true).games.find(game => game.gameId === 'champ');
-  assert.ok(unresolved.participants.every(row => !row.seed));
-  assert.match(unresolved.explanation, /earlier results/);
+  const preLock = sim.simulationWatch(sim.initialSimulationState(), 1, true).games;
+  assert.ok(preLock.length > 0 && preLock.length <= 3);
+  assert.ok(preLock.every(game => game.gameId.startsWith('r1-') && game.participants.every(row => row.seed)));
+  assert.doesNotMatch(JSON.stringify(preLock), /earlier results|winning this round/);
 });
