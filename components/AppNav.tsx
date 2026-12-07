@@ -216,6 +216,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
     if (bracketContext.size) {
       bracketRoutes.bracket += `?${bracketContext}`;
       bracketRoutes.liveScores += `?${bracketContext}`;
+      bracketRoutes.insights += `?${bracketContext}`;
     }
   }
 
@@ -508,6 +509,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                 label: "Live Scores",
                 icon: "◫",
               },
+              { href: bracketRoutes!.insights, label: "Insights", icon: "✦" },
             ]
           : [
               {
@@ -533,6 +535,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                 icon: "◫",
                 disabled: true,
               },
+              { href: "/bracket-challenge", label: "Insights", icon: "✦", disabled: true },
             ]
         : activeSport === "nfl" || activeSport === "nba"
           ? [...mainLinks, { href: "/live-scores", label: "Live", icon: "◫" }]
@@ -1149,14 +1152,22 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
     }`;
   }
 
+  function mobileLinkLabel(label: string) {
+    if (!isBracketChallenge) return label;
+    if (label === "Leaderboard") return "Ranks";
+    if (label === "Live Scores") return "Live";
+    return label;
+  }
+
   function mobileLinkClass(href: string, disabled = false) {
+    const horizontalPadding = isBracketChallenge ? "px-1" : "px-2";
     if (disabled) {
-      return "app-mobile-nav-item app-mobile-nav-disabled flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-0.5 text-xs font-medium text-slate-400 opacity-65";
+      return `app-mobile-nav-item app-mobile-nav-disabled flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl ${horizontalPadding} py-0.5 text-xs font-medium text-slate-400 opacity-65`;
     }
 
     const active = isDisplayedMainLinkActive(href);
 
-    return `app-mobile-nav-item flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-0.5 text-xs font-medium transition ${
+    return `app-mobile-nav-item flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl ${horizontalPadding} py-0.5 text-xs font-medium transition ${
       active
         ? "app-mobile-nav-active bg-slate-800 text-sky-300 ring-1 ring-sky-500/20"
         : "app-mobile-nav-idle text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
@@ -1709,7 +1720,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
       </nav>
 
       {/* White shield behind mobile nav */}
-      {!isGroupHomeRoute && !isBracketChallenge ? (
+      {!isGroupHomeRoute ? (
       <div
         className="app-mobile-nav-shield pointer-events-none fixed bottom-[-52px] left-0 right-0 z-[9998] h-28 bg-white sm:hidden"
         aria-hidden="true"
@@ -1720,7 +1731,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
       {!isGroupHomeRoute ? (
       <div
         ref={mobileMoreRef}
-        className={`app-mobile-bottom-nav fixed left-0 right-0 z-[9999] border-t border-slate-200 bg-white shadow-[0_-6px_16px_rgba(15,23,42,0.10)] sm:hidden ${isBracketChallenge ? "app-bracket-challenge-mobile-nav" : "bottom-[-42px] px-3 pb-[42px] pt-1"}`}
+        className="app-mobile-bottom-nav fixed bottom-[-42px] left-0 right-0 z-[9999] border-t border-slate-200 bg-white px-3 pb-[42px] pt-1 shadow-[0_-6px_16px_rgba(15,23,42,0.10)] sm:hidden"
       >
         {!isNcaaPickEm && !isNbaSkins && !isBracketChallenge && mobileMoreOpen ? (
           <div className="app-dropdown-panel absolute bottom-full right-3 mb-2 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
@@ -1759,7 +1770,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
             : isNbaSkins
                 ? "grid-cols-4"
                 : isBracketChallenge
-                  ? "grid-cols-4"
+                  ? "grid-cols-5"
                 : activeSport === "nfl" || activeSport === "golf" || activeSport === "nba" ? "grid-cols-5" : "grid-cols-4"
           }`}
         >
@@ -1771,7 +1782,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                 className={mobileLinkClass(link.href, true)}
               >
                 <span className="app-mobile-nav-icon text-lg leading-none">{link.icon}</span>
-                <span className="app-mobile-nav-label">{link.label}</span>
+                <span className="app-mobile-nav-label">{mobileLinkLabel(link.label)}</span>
               </span>
             ) : (
               <Link
@@ -1782,10 +1793,11 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                     : getLinkHref(link.href)
                 }
                 prefetch={shouldPrefetchMobileLink(link.href)}
+                aria-label={isBracketChallenge ? link.label : undefined}
                 className={mobileLinkClass(link.href)}
               >
                 <span className="app-mobile-nav-icon text-lg leading-none">{link.icon}</span>
-                <span className="app-mobile-nav-label">{link.label}</span>
+                <span className="app-mobile-nav-label">{mobileLinkLabel(link.label)}</span>
               </Link>
             )
           ))}

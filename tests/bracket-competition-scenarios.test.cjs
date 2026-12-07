@@ -160,3 +160,18 @@ test('watch order emphasizes live bracket stakes, ignores quiet games, and keeps
   assert.ok(preLock.every(game => game.gameId.startsWith('r1-') && game.participants.every(row => row.seed)));
   assert.doesNotMatch(JSON.stringify(preLock), /earlier results|winning this round/);
 });
+
+test('Insights distinguishes strategic outcomes from original picks and keeps Competition independent', () => {
+  const fixture = scenario('exact-champion-alive');
+  const personal = sim.simulationInsights(fixture.state, fixture.entryId, false, 'participant');
+  assert.ok(personal.participant.guide.some(game => game.original === 'Forest Owls' && game.preferred?.team === 'Mountain Bulls'));
+  const group = sim.simulationInsights(fixture.state, fixture.entryId, false, 'competition');
+  assert.deepEqual(group.competition, sim.simulationInsights(fixture.state, 2, false, 'competition').competition);
+  assert.match(group.competition.stories[0].text, /first-place hopes/);
+  assert.equal(sim.simulationInsights(fixture.state, fixture.entryId, true, 'competition').competition, null);
+
+  const completed = scenario('exact-correction');
+  const final = sim.simulationInsights(completed.state, completed.entryId, false, 'competition');
+  assert.equal(final.competition.final.points, 280);
+  assert.deepEqual(final.competition.final.leaders, ['Alex']);
+});

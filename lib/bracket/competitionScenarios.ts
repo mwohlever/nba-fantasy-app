@@ -254,9 +254,9 @@ export function analyzeCompetitionScenarios(input: ScenarioInput) {
 export type CompetitionScenarios = NonNullable<ReturnType<typeof analyzeCompetitionScenarios>>;
 
 /** One traversal for all requested upcoming matchups. Historical reconstruction stays game-specific. */
-export function analyzeUpcomingCompetitionScenarios(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
+export function analyzeUpcomingCompetitionScenarios(input: Omit<ScenarioInput, "gameId">, gameIds: string[], includeCompletedAnchor = false) {
   for (const entry of input.entries) validateBracketPicks(input.topology, entry.picks);
-  const comparisons = calculate(input, gameIds.filter((id) => !input.results[id]));
+  const comparisons = calculate(input, includeCompletedAnchor ? gameIds : gameIds.filter((id) => !input.results[id]));
   return new Map<string, CompetitionScenarios>([...(comparisons ?? [])].map(([gameId, comparison]) => [
     gameId, { current: comparison.overall, comparison, historical: false, awaitingChampionshipScore: false },
   ]));

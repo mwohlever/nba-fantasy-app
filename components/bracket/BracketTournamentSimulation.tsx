@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import BracketInsightsView from "./BracketInsightsView";
+import type { InsightsPerspective } from "@/lib/bracket/insightsOverview";
 import GamesToWatchPanel from "./GamesToWatchPanel";
 import BracketGameCenter from "./BracketGameCenter";
 import type { ImplicationsDataSource } from "./BracketGameImplications";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { BracketGameCenterTab } from "@/lib/bracket/liveState";
 import { correctSimulationChampionshipTotal, initialSimulationState, prepareSimulationMatchup, simulationMatchup, simulationResponse,
-  simulationStandings, simulationWatch, simulationTopology, simulationTeams, transitionSimulation, simulationPresets, loadSimulationPreset, type SimulationPhase } from "@/lib/bracket/simulation";
+  simulationStandings, simulationWatch, simulationInsights, simulationTopology, simulationTeams, transitionSimulation, simulationPresets, loadSimulationPreset, type SimulationPhase } from "@/lib/bracket/simulation";
 import { resolveBracketGame } from "@/lib/bracket/topology";
 
 const round = (key: string) => key.replaceAll("_", " ");
@@ -32,6 +34,9 @@ export default function BracketTournamentSimulation() {
   }), [state, contestLocked]);
   const watch = useMemo(() => simulationWatch(state, entryId, !contestLocked), [state, entryId, contestLocked]);
   const isolatedSource = useMemo(() => ({ implications: source, detail: null }), [source]);
+  const [demo, setDemo] = useState<"game" | InsightsPerspective>("game");
+  const insights = useMemo(() => demo === "game" ? null : simulationInsights(state, entryId, !contestLocked, demo),
+    [state, entryId, contestLocked, demo]);
   const onSelectionChange = useCallback((subject: ImplicationSubject | null) => { if (subject?.entryId) setEntryId(subject.entryId); }, []);
   const changeState = (nextPhase: SimulationPhase, nextWinner?: string) => {
     try { setState(transitionSimulation(state, gameId, nextPhase, nextWinner)); setError(""); }
@@ -74,12 +79,26 @@ export default function BracketTournamentSimulation() {
         {!ready ? <p className="text-xs text-amber-200">Finalize the earlier games to establish the participants, or use the feeder-results button. Future matchups remain conditional until then.</p> : null}
         {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
       </section>
+      <label className="block text-sm font-semibold">Simulation experience
+        <select aria-label="Simulation experience" value={demo} onChange={(event) => setDemo(event.target.value as typeof demo)}
+          className="mt-1 block min-h-11 w-full max-w-xs rounded-lg border border-slate-600 bg-slate-900 px-3">
+          <option value="game">Game Center and Games to Watch</option>
+          <option value="participant">Insights · By Participant</option>
+          <option value="competition">Insights · Competition</option>
+        </select>
+      </label>
+      {demo !== "game" ? <BracketInsightsView perspective={demo} data={insights} onPerspective={setDemo} onSelect={onSelectionChange}
+        onGame={(id) => {
+          if (insights?.subject?.entryId) setEntryId(insights.subject.entryId);
+          setGameId(id); setTab("implications"); setShowGame(true); setDemo("game");
+        }} /> : <>
       {watch.games.length ? <GamesToWatchPanel games={watch.games} subjects={watch.subjects} selected={watch.subject} onSelect={onSelectionChange}
         onOpen={(id) => { setGameId(id); setTab("implications"); setShowGame(true); }} /> : null}
       {showGame ? <BracketGameCenter contestId="cfp-simulation" gameId={gameId} game={data.provider} matchup={data.matchup}
         gameLabel={`${round(selected.roundKey)} · Game ${selected.gameOrder} · Simulation`} tab={tab} onTabChange={setTab}
         selection={{ entryId }} selectionRequested onSelectionChange={onSelectionChange} isolatedSource={isolatedSource}
         onBack={() => setShowGame(false)} /> : <section className="grid gap-2 sm:grid-cols-2" aria-label="Simulation games">{simulationTopology.games.map((game) => <button type="button" key={game.id} onClick={() => { setGameId(game.id); setShowGame(true); }} className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-4 text-left font-bold">{round(game.roundKey)} · Game {game.gameOrder}</button>)}</section>}
+      </>}
       {contestLocked ? <section className="border-t border-slate-700 pt-3" aria-label="Simulated scoring"><h2 className="text-xs font-bold text-slate-400">Fictional contest · current points / points still possible</h2><div className="mt-2 grid gap-2 sm:grid-cols-4">{simulationStandings(state).map((entry) => <p key={entry.id} className="text-xs"><strong>{entry.label}</strong><br />{entry.pointsEarned} earned · {entry.pointsStillAvailable} still possible{entry.prediction != null ? <><br />Championship prediction {entry.prediction}</> : null}</p>)}</div></section> : null}
     </div>
   </main>;

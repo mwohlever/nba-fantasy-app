@@ -1,5 +1,6 @@
 import { analyzeCompetitionScenarios, analyzeUpcomingCompetitionScenarios, type ScenarioEntry } from "./competitionScenarios";
 import { closestChampionshipTotal } from "./ranking";
+import { buildInsightsOverview, type InsightsPerspective, type InsightsResponse } from "./insightsOverview";
 import { rankGamesToWatch } from "./gamesToWatch";
 import { downstreamGameIds } from "./dependencies";
 import { deriveGameImplications } from "./gameImplications";
@@ -161,6 +162,30 @@ export function simulationWatch(state: SimulationState, entryId: number, preLock
     response: { ...simulationResponse(state, node.id, selection, preLock, false), competitionScenarios: exact?.get(node.id) },
     matchup, provider,
   }))) };
+}
+
+export function simulationInsights(state: SimulationState, entryId: number, preLock: boolean, perspective: InsightsPerspective): InsightsResponse {
+  const entries = simulationEntriesFor(state);
+  const context = simulationResponse(state, undefined, { entryId }, preLock, false);
+  const subjects = context.subjects.map((subject) => ({
+    ...subject, isManagedByViewer: subject.entrantId === "sim-entrant-3",
+    snapshotStatus: preLock ? "draft" as const : subject.snapshotStatus,
+  })).filter((subject) => !preLock || subject.isAccountOwner || subject.isManagedByViewer);
+  const subject = perspective === "participant" ? subjects.find((row) => row.entryId === entryId) ?? subjects[0] ?? null : null;
+  const championship = state.results.champ ? simulationMatchup(state, "champ").provider : null;
+  const officialTotal = championship ? championship.homeTeam.score! + championship.awayTeam.score! : null;
+  const overview = buildInsightsOverview({
+    context: { ...context, subject, subjects }, perspective, topology: simulationTopology, results: state.results,
+    officialTotal, selected: entries.find((entry) => entry.id === subject?.entryId) ?? null,
+    frozen: preLock ? null : entries,
+    games: simulationTopology.games.map(({ id }) => ({
+      gameId: id, scheduledAt: simulationMatchup(state, id).matchup.scheduledAt,
+      status: state.results[id] ? "final" : state.phases[id] === "live" ? "in_progress" :
+        state.phases[id] === "provider_final" ? "updating" : "scheduled",
+    })),
+  });
+  return { ...context, ...overview, subject, subjects: perspective === "participant" ? subjects : [],
+    readiness: subject ? "available" : "selection_required" };
 }
 
 export function simulationStandings(state: SimulationState) {

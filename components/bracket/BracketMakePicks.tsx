@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type TouchEvent } from "react";
 
 type Game = {
   id: number;
@@ -47,6 +47,9 @@ type Props = {
     onSave: () => void;
   };
 };
+
+const SWIPE_DISTANCE = 56;
+const SWIPE_AXIS_RATIO = 1.4;
 
 const ROUND_LABELS: Record<string, string> = {
   first_round: "First Round",
@@ -97,6 +100,45 @@ export default function BracketMakePicks({
     firstIncompleteRound?.roundOrder ?? 1;
 
   const [activeRound, setActiveRound] = useState(initialRound);
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
+  const suppressClickUntil = useRef(0);
+  const roundIndex = rounds.findIndex((round) => round.roundOrder === activeRound);
+
+  function startSwipe(event: TouchEvent<HTMLDivElement>) {
+    swipe.current = null;
+    suppressClickUntil.current = 0;
+    if (event.touches.length !== 1 ||
+        (event.target instanceof Element && event.target.closest("[data-round-swipe-ignore]"))) return;
+    const touch = event.touches[0];
+    swipe.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+  }
+
+  function trackSwipe(event: TouchEvent<HTMLDivElement>) {
+    const start = swipe.current;
+    if (!start) return;
+    const touch = event.touches[0];
+    if (event.touches.length !== 1 || touch.identifier !== start.id) {
+      swipe.current = null;
+      return;
+    }
+    const vertical = Math.abs(touch.clientY - start.y);
+    if (vertical >= 12 && vertical >= Math.abs(touch.clientX - start.x)) swipe.current = null;
+  }
+
+  function endSwipe(event: TouchEvent<HTMLDivElement>) {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start || event.touches.length) return;
+    const touch = Array.from(event.changedTouches).find((item) => item.identifier === start.id);
+    if (!touch) return;
+    const horizontal = touch.clientX - start.x;
+    const vertical = touch.clientY - start.y;
+    if (Math.abs(horizontal) < SWIPE_DISTANCE || Math.abs(horizontal) < SWIPE_AXIS_RATIO * Math.abs(vertical)) return;
+
+    suppressClickUntil.current = Date.now() + 400;
+    const nextRound = rounds[roundIndex + (horizontal < 0 ? 1 : -1)];
+    if (roundIndex >= 0 && nextRound) setActiveRound(nextRound.roundOrder);
+  }
 
   const gameById = new Map(
     games.map((game) => [game.id, game]),
@@ -275,8 +317,21 @@ export default function BracketMakePicks({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="-mx-1 overflow-x-auto px-1 pb-1">
+    <div
+      className="space-y-4"
+      onTouchStart={startSwipe}
+      onTouchMove={trackSwipe}
+      onTouchEnd={endSwipe}
+      onTouchCancel={() => { swipe.current = null; }}
+      onClickCapture={(event) => {
+        if (event.detail === 0 || Date.now() >= suppressClickUntil.current) return;
+        const click = event.nativeEvent;
+        if ("pointerType" in click && click.pointerType && click.pointerType !== "touch") return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <div data-round-swipe-ignore className="-mx-1 overflow-x-auto px-1 pb-1">
         <div className="flex min-w-max gap-2">
           {rounds.map((round) => {
             const roundGames =
@@ -302,6 +357,7 @@ export default function BracketMakePicks({
               <button
                 key={round.roundOrder}
                 type="button"
+                aria-current={active ? "true" : undefined}
                 onClick={() =>
                   setActiveRound(
                     round.roundOrder,
@@ -325,7 +381,7 @@ export default function BracketMakePicks({
         </div>
       </div>
 
-      <div className="space-y-3">
+      <div key={activeRound} className="space-y-3 [touch-action:pan-y_pinch-zoom] motion-safe:animate-[bracket-round-enter_160ms_ease-out]">
         {activeGames.map((game) => {
           const sourceA =
             resolveSource(
@@ -377,7 +433,7 @@ export default function BracketMakePicks({
               </div>
 
               {game.roundKey === "championship" ? (
-                <div className="border-t border-slate-700/80 bg-slate-950/40 px-3 py-3">
+                <div data-round-swipe-ignore className="border-t border-slate-700/80 bg-slate-950/40 px-3 py-3">
                   <label className="block">
                     <span className="text-xs font-black uppercase tracking-[0.14em] text-blue-300">{championshipTiebreaker.decidesRank ? "Championship tiebreaker" : "Championship total points"} (optional)</span>
                     <span className="mt-1 block text-xs text-slate-400">Predict the combined final points scored by both teams.{championshipTiebreaker.decidesRank && " If brackets finish with equal points, the closest prediction wins."}</span>

@@ -893,10 +893,15 @@ html.dark {
 /* Mobile bottom navigation */
 
 .app-mobile-nav-shield {
+  margin: 0;
   background: var(--app-surface-raised);
 }
 
 .app-mobile-bottom-nav {
+  margin: 0;
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(42px + env(safe-area-inset-bottom, 0px));
   border-color: var(--app-border-strong);
   background: linear-gradient(
     180deg,
@@ -926,33 +931,10 @@ html.dark {
     box-shadow 150ms ease;
 }
 
-/* Shared Bracket Challenge tab bar, including commissioner settings. */
-.app-bracket-challenge-mobile-nav {
-  bottom: 0;
-  margin: 0;
-  padding: 4px max(12px, env(safe-area-inset-right, 0px))
-    calc(4px + env(safe-area-inset-bottom, 0px))
-    max(12px, env(safe-area-inset-left, 0px));
-}
-
-.app-bracket-challenge-mobile-nav .app-mobile-nav-item {
-  min-height: 48px;
-  min-width: 0;
-  gap: 3px;
-}
-
-.app-bracket-challenge-mobile-nav .app-mobile-nav-icon {
-  font-size: 20px;
-  line-height: 1;
-}
-
-.app-bracket-challenge-mobile-nav .app-mobile-nav-label {
-  display: block;
-  min-width: 0;
+/* Keep labels within their grid cell at narrow viewport widths. */
+.app-mobile-nav-label {
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
-  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -8615,4 +8597,9 @@ html
  .pc-season-panel-nba .pc-season-section h4 { margin: 4px 0; font-size: 11px; }
  .pc-season-panel-nba .pc-season-table th,.pc-season-panel-nba .pc-season-table td { padding: 6px 8px; font-size: 11px; }
  .pc-season-panel-nba .pc-season-details > summary { padding: 9px 0; font-size: 12px; }
+}
+
+@keyframes bracket-round-enter {
+  from { opacity: 0.82; }
+  to { opacity: 1; }
 }

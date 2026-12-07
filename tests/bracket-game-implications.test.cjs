@@ -470,3 +470,32 @@ test('narrative school names preserve campus qualifiers and possible points incl
   assert.equal(possiblePoints(10, 60), '70 possible points (10 in this game and 60 in later rounds)');
   assert.equal(possiblePoints(0, 1), '1 possible point in later rounds');
 });
+
+test('Insights exposes only authorized drafts before lock and waits for complete Group snapshots', async () => {
+  setup(false);
+  const participant = await getBracketGameImplications(user, 'contest1', { overview: 'participant' });
+  assert.equal(participant.subject.isManagedByViewer, true);
+  assert.deepEqual([...new Set(participant.subjects.map(subject => subject.entrantId))], ['managed']);
+  assert.equal(participant.overview.competition, null);
+  assert.deepEqual(participant.overview.participant.guide.map(game => game.gameId), ['left', 'right']);
+  assert.equal(participant.overview.participant.guide[0].interests[0].immediate, 1);
+  assert.ok(participant.overview.participant.guide.every(game => game.preferred === null));
+  assert.ok('error' in await getBracketGameImplications(user, 'contest1', { overview: 'participant', entryId: 1 }));
+  const early = await getBracketGameImplications(user, 'contest1', { overview: 'competition' });
+  assert.equal(early.poolState, 'pre_lock');
+  assert.equal(early.overview, undefined);
+
+  setup(true);
+  const group = await getBracketGameImplications(user, 'contest1', { overview: 'competition' });
+  assert.equal(group.subject, null);
+  assert.equal(group.overview.competition.total, 3);
+  assert.equal(group.overview.participant, null);
+  const rival = await getBracketGameImplications(user, 'contest1', { overview: 'participant', entryId: 1 });
+  assert.equal(rival.overview.participant.maximumPossible, 23);
+  tables.bracket_entries[0].picks_snapshot = null;
+  const waiting = await getBracketGameImplications(user, 'contest1', { overview: 'competition' });
+  assert.equal(waiting.poolState, 'freezing');
+  assert.equal(waiting.overview, undefined);
+  activeLeague = 'league2';
+  assert.equal(await getBracketGameImplications(user, 'contest1', { overview: 'competition' }), null);
+});

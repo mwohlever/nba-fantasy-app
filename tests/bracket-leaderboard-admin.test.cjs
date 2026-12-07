@@ -78,18 +78,19 @@ test("Bracket Profile uses only authorized contest context for nav and return pa
   assert.doesNotMatch(page, /window\.history\.back\(/);
 });
 
-test("Bracket Challenge contest navigation has four canonical destinations and no More tab", () => {
+test("Bracket Challenge contest navigation has five canonical destinations and no More tab", () => {
   const nav = read("components/AppNav.tsx");
   assert.match(nav, /href: "\/bracket-challenge",\s*label: "Home"/);
   assert.match(nav, /href: bracketRoutes!\.leaderboard,\s*label: "Leaderboard"/);
   assert.match(nav, /href: bracketRoutes!\.bracket,\s*label: "Bracket"/);
   assert.match(nav, /href: bracketRoutes!\.liveScores,\s*label: "Live Scores"/);
-  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-4"/);
+  assert.match(nav, /href: bracketRoutes!\.insights, label: "Insights"/);
+  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-5"/);
   assert.match(nav, /!isNcaaPickEm && !isNbaSkins && !isBracketChallenge && mobileMoreOpen/);
   assert.match(nav, /!isNcaaPickEm && !isNbaSkins && !isBracketChallenge \? \(/);
 });
 
-test("Bracket Challenge Home keeps the four-cell shell while contest tabs are unavailable", () => {
+test("Bracket Challenge Home keeps the five-cell shell while contest tabs are unavailable", () => {
   const nav = read("components/AppNav.tsx");
   const css = read("app/globals.css");
 
@@ -100,12 +101,10 @@ test("Bracket Challenge Home keeps the four-cell shell while contest tabs are un
   assert.match(nav, /link\.disabled \? \(/);
   assert.match(nav, /aria-disabled="true"/);
   assert.doesNotMatch(nav, /isBracketChallenge && !bracketContestId\) \? \(/);
-  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-4"/);
-  assert.match(nav, /app-bracket-challenge-mobile-nav/);
-  assert.match(css, /\.app-bracket-challenge-mobile-nav\s*\{\s*bottom: 0;[^}]*env\(safe-area-inset-bottom/);
-  assert.match(css, /\.app-bracket-challenge-mobile-nav \.app-mobile-nav-item\s*\{\s*min-height: 48px;/);
-  assert.match(css, /\.app-bracket-challenge-mobile-nav \.app-mobile-nav-label[\s\S]*white-space: nowrap/);
-  assert.match(css, /\.app-bracket-challenge-mobile-nav \.app-mobile-nav-label[\s\S]*text-overflow: ellipsis/);
+  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-5"/);
+  assert.doesNotMatch(nav, /app-bracket-challenge-mobile-nav/);
+  assert.match(css, /\.app-mobile-bottom-nav\s*\{[^}]*env\(safe-area-inset-bottom/);
+  assert.match(css, /\.app-mobile-nav-label\s*\{[^}]*text-overflow: ellipsis/);
   assert.match(css, /\.app-mobile-nav-disabled\s*\{\s*pointer-events: none;/);
 });
 
@@ -117,7 +116,7 @@ test("Bracket Challenge keeps AppNav's established fixed mobile navigation path"
   const live = read("app/bracket-challenge/[contestId]/live/page.tsx");
 
   assert.doesNotMatch(nav, /createPortal|document\.body|mobileNavMounted/);
-  assert.match(nav, /app-mobile-bottom-nav fixed left-0 right-0/);
+  assert.match(nav, /app-mobile-bottom-nav fixed bottom-\[-42px\] left-0 right-0/);
   assert.match(nav, /app-mobile-nav-shield pointer-events-none fixed bottom-\[-52px\]/);
   const commissioner = read("app/admin/bracket-challenge/page.tsx");
   const contestAdmin = read("app/bracket-challenge/[contestId]/admin/page.tsx");

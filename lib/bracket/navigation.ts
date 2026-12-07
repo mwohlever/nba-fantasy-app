@@ -5,6 +5,7 @@ export function bracketChallengeRoutes(contestId: string) {
     leaderboard: contest,
     bracket: `${contest}/bracket`,
     liveScores: `${contest}/live`,
+    insights: `${contest}/insights`,
   };
 }
 
