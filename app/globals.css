@@ -892,13 +892,12 @@ html.dark {
 
 /* Mobile bottom navigation */
 
+/* Keep the stack layout's block-end margin on both fixed layers. */
 .app-mobile-nav-shield {
-  margin: 0;
   background: var(--app-surface-raised);
 }
 
 .app-mobile-bottom-nav {
-  margin: 0;
   padding-left: max(12px, env(safe-area-inset-left, 0px));
   padding-right: max(12px, env(safe-area-inset-right, 0px));
   padding-bottom: calc(42px + env(safe-area-inset-bottom, 0px));

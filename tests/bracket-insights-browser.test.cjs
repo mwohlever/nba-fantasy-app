@@ -94,8 +94,13 @@ test("contest Insights has five mobile tabs and keeps selected bracket in Game C
     await panel.locator('a[href*="entryId=2"]').waitFor();
     assert.match(await link.getAttribute("href"), /gameId=r1-1&tab=implications&entryId=2/);
     assert.equal(await nav.getByRole("link").count(), 5);
-    assert.equal((await nav.boundingBox()).height, 89);
-    assert.equal(await nav.locator(".app-mobile-nav-item").evaluateAll((rows) => new Set(rows.map((el) => el.getBoundingClientRect().height)).size), 1);
+    const dimensions = await nav.evaluate((element) => {
+      const { top, bottom, height } = element.getBoundingClientRect();
+      const viewportBottom = window.visualViewport.offsetTop + window.visualViewport.height;
+      return { height, visibleHeight: Math.min(bottom, viewportBottom) - top };
+    });
+    assert.deepEqual(dimensions, { height: 89, visibleHeight: 71 });
+    assert.deepEqual(await nav.locator(".app-mobile-nav-item").evaluateAll((rows) => [...new Set(rows.map((el) => el.getBoundingClientRect().height))]), [42]);
     assert.deepEqual(await nav.locator(".app-mobile-nav-label").evaluateAll((rows) => rows.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent)), []);
     await panel.getByRole("button", { name: "Competition", exact: true }).click();
     await panel.getByRole("heading", { name: "Championship picks" }).waitFor();
