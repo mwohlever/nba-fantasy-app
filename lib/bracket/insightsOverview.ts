@@ -1,7 +1,8 @@
 import { analyzeUpcomingCompetitionScenarios, type CompetitionScenarios } from "./competitionScenarios";
 import { deriveGameImplications, type ImplicationEntry } from "./gameImplications";
 import type { ImplicationsResponse } from "./gameImplications.server";
-import { implicationTeamName, pointLabel } from "./implicationCopy";
+import { implicationTeamName, pointLabel, possiblePoints } from "./implicationCopy";
+import { bracketChampionshipSummary, selectInsightsStories, tournamentPickStories, type InsightsStory } from "./insightsStories";
 import { deriveBracketConsensus, deriveBracketIdentity } from "./insights";
 import { rankBracketEntries } from "./ranking";
 import { scoreBracket } from "./scoring";
@@ -80,7 +81,10 @@ export function buildInsightsOverview({ context, perspective, topology, results,
       ? subject.entrantName : subject?.label ?? cohort?.find((row) => row.id === id)?.label ?? "A bracket";
   };
   const selectedScore = selected ? scoreBracket(topology, selected.picks, results, selected.rules) : null;
-  const currentScores = selected && selectedScore ? new Map([[selected, selectedScore]]) : undefined;
+  const currentScores = selected && selectedScore ? new Map([
+    [selected, selectedScore] as const,
+    ...(cohort ?? []).filter((entry) => entry.id !== selected.id).map((entry) => [entry, scoreBracket(topology, entry.picks, results, entry.rules)] as const),
+  ]) : undefined;
   const identity = selected ? deriveBracketIdentity({ topology, picks: selected.picks, officialGames: [] }) : null;
   const selectedStanding = overall?.entries.find((row) => row.entryId === selected?.id);
   const participant = selected && selectedScore && identity && perspective === "participant" ? {
@@ -90,24 +94,71 @@ export function buildInsightsOverview({ context, perspective, topology, results,
     maximumPossible: selectedScore.pointsEarned + selectedScore.pointsStillAvailable,
     remaining: selectedScore.pointsStillAvailable,
     outlook: outlook(selectedStanding),
-    guide: upcoming.sort((a, b) => (a.scheduledAt ?? "9999").localeCompare(b.scheduledAt ?? "9999")).map((game) => {
-      const analysis = deriveGameImplications({ topology, gameId: game.gameId, results, subject: selected, rivals: null,
-        currentScores });
+    guide: upcoming.flatMap((game) => {
+      const analysis = deriveGameImplications({ topology, gameId: game.gameId, results, subject: selected, rivals: cohort, currentScores });
       const original = selected.picks[game.gameId] ?? null;
+      const interests = analysis.exposure.filter((row) => row.immediatePointsIfWinner > 0 || row.currentFuturePoints > 0)
+        .map((row) => ({ team: team(row.teamId), immediate: row.immediatePointsIfWinner, downstream: row.currentFuturePoints }));
+      const deep = analysis.exposure.some((row) => row.currentFuturePoints > 0 &&
+        (row.futurePicks.length >= 2 || row.futurePicks.some((pick) =>
+          ordered.some((node) => node.id === pick.gameId && node.roundOrder >= (final?.roundOrder ?? Infinity) - 1))));
       const branches = scenarios?.get(game.gameId)?.comparison?.outcomes ?? [];
       const [left, right] = branches.map((branch) => branch.entries.find((row) => row.entryId === selected.id));
-      const better = left && right ? improves(left, right) ? 0 : improves(right, left) ? 1 : -1 : -1;
-      const preferred = better === 0 && left && right ? { team: team(branches[0].teamId), reason: advantage(left, right) }
-        : better === 1 && left && right ? { team: team(branches[1].teamId), reason: advantage(right, left) } : null;
-      return {
+      let preferred: { team: string; reason: string } | null = null;
+      let priority = deep ? 2 : 0;
+      let groupNote: string | null = null;
+      // Small late changes to rank bounds can matter once bracket points are on
+      // the board. Early recommendations need a first-place change or a real pick stake.
+      if (left && right) {
+        const [better, worse, winner] = improves(left, right) ? [left, right, branches[0].teamId] as const
+          : improves(right, left) ? [right, left, branches[1].teamId] as const : [null, null, null] as const;
+        if (better && worse && winner) {
+          const first = better.canFinishFirst !== worse.canFinishFirst || better.canWinOutright !== worse.canWinOutright ||
+            better.clinchedShare !== worse.clinchedShare || better.clinchedOutright !== worse.clinchedOutright;
+          const placement = Object.values(results).some(Boolean) && (better.bestRank < worse.bestRank && better.bestRank <= 3 ||
+            better.worstRank < worse.worstRank && better.worstRank <= 3);
+          if (first || placement) {
+            preferred = { team: team(winner), reason: advantage(better, worse) };
+            priority = first ? 4 : 3;
+            if (!interests.length) {
+              const outcome = analysis.outcomes.find((row) => row.teamId === winner);
+              const alternate = analysis.outcomes.find((row) => row.teamId !== winner);
+              const rival = outcome?.rivals?.flatMap((row) => {
+                if (row.entryId == null) return [];
+                const standing = overall?.entries.find((entry) => entry.entryId === row.entryId);
+                if (standing?.eliminated && selectedStanding?.canFinishFirst) return [];
+                const immediate = Math.max(0, (alternate?.rivals?.find((other) => other.entryId === row.entryId)?.immediatePoints ?? 0) - row.immediatePoints);
+                return immediate + row.futureCeilingLost > 0 ? [{ id: row.entryId, immediate, future: row.futureCeilingLost }] : [];
+              }).sort((a, b) => (b.immediate + b.future) - (a.immediate + a.future))[0];
+              if (rival) groupNote = `That result would cost ${label(rival.id)} ${possiblePoints(rival.immediate, rival.future)}.`;
+            }
+          }
+        }
+        if (!preferred && left.canFinishFirst !== right.canFinishFirst) {
+          const winner = branches[left.canFinishFirst ? 0 : 1].teamId;
+          groupNote = `A win by ${team(winner)} is the only result that keeps first place possible for this bracket.`;
+          priority = 4;
+        }
+      }
+      if (cohort && original && game.teams.includes(original) && !preferred && !groupNote) {
+        const opposing = cohort.filter((entry) => entry.id !== selected.id && game.teams.some((id) => id !== original && entry.picks[game.gameId] === id));
+        const matching = cohort.filter((entry) => entry.picks[game.gameId] === original).length;
+        const points = analysis.exposure.find((row) => row.teamId === original)?.immediatePointsIfWinner ?? 0;
+        const lateRound = (ordered.find((node) => node.id === game.gameId)?.roundOrder ?? 0) >= (final?.roundOrder ?? Infinity) - 1;
+        if (points > 0 && opposing.length >= 2 && opposing.length > matching && (deep || lateRound)) {
+          groupNote = `Most of the Group went the other way. A win by ${team(original)} would earn this bracket ${pointLabel(points)} while ${opposing.length} opposing picks would miss.`;
+          priority = Math.max(priority, 1);
+        }
+      }
+      if (!priority) return [];
+      return [{
         ...game, teams: game.teams.map((id) => context.teamNames[id] ?? id),
         original: original ? team(original) : null,
         originalInMatchup: original !== null && game.teams.includes(original),
-        interests: analysis.exposure.filter((row) => row.immediatePointsIfWinner > 0 || row.currentFuturePoints > 0)
-          .map((row) => ({ team: team(row.teamId), immediate: row.immediatePointsIfWinner, downstream: row.currentFuturePoints })),
-        preferred: preferred && team(branches[better].teamId) !== (original ? team(original) : null) ? preferred : null,
-      };
-    }),
+        interests, preferred, groupNote, priority,
+      }];
+    }).sort((a, b) => b.priority - a.priority || (a.scheduledAt ?? "9999").localeCompare(b.scheduledAt ?? "9999")),
+
   } : null;
 
   const competition = perspective === "competition" && cohort ? (() => {
@@ -117,47 +168,68 @@ export function buildInsightsOverview({ context, perspective, topology, results,
     const scores = new Map(cohort.map((entry) => [entry.id, scoreBracket(topology, entry.picks, results, entry.rules)]));
     const scored = cohort.map((entry) => ({ entry, score: scores.get(entry.id)! }));
     const currentLeaders = [...scored].sort((a, b) => b.score.pointsEarned - a.score.pointsEarned || a.entry.id - b.entry.id);
-    const stories = upcoming.flatMap((game) => {
+    const cohortScores = new Map(scored.map(({ entry, score }) => [entry, score]));
+    const stories: InsightsStory[] = tournamentPickStories({ ordered, consensus, scored, team, label });
+    for (const game of upcoming) {
       const branches = scenarios?.get(game.gameId)?.comparison?.outcomes ?? [];
-      return branches.flatMap((branch) => {
+      for (const branch of branches) {
         const winner = team(branch.teamId);
-        const clinches = branch.entries.filter((entry) => entry.newlyClinchedOutright);
+        const clinches = branch.entries.find((entry) => entry.newlyClinchedOutright);
         const eliminated = branch.entries.filter((entry) => entry.newlyEliminated);
-        if (clinches.length) return [{ gameId: game.gameId, priority: 3, text: `A win by ${winner} would clinch first for ${label(clinches[0].entryId)}.` }];
-        if (eliminated.length) return [{ gameId: game.gameId, priority: 2, text: `A win by ${winner} would end the first-place hopes of ${eliminated.slice(0, 2).map(({ entryId }) => label(entryId)).join(" and ")}${eliminated.length > 2 ? ` and ${eliminated.length - 2} more` : ""}.` }];
-        const needs = branch.entries.find((entry) => entry.requiresThisWinner);
-        return needs ? [{ gameId: game.gameId, priority: 1, text: `${label(needs.entryId)} needs ${winner} to win to stay in contention.` }] : [];
-      });
-    });
+        const key = `${game.gameId}-${branch.teamId}`;
+        if (clinches) {
+          stories.push({ key, gameId: game.gameId, priority: 100, headline: `${label(clinches.entryId)} can clinch first`,
+            detail: `A win by ${winner} would clinch first for ${label(clinches.entryId)}.`,
+            overlap: [`game:${game.gameId}`, `clinch:${clinches.entryId}`] });
+        } else if (eliminated.length) {
+          stories.push({ key, gameId: game.gameId, priority: 92, headline: `${winner} could end a run at first`,
+            detail: `A win by ${winner} would end the first-place hopes of ${eliminated.slice(0, 2).map(({ entryId }) => label(entryId)).join(" and ")}${eliminated.length > 2 ? ` and ${eliminated.length - 2} more` : ""}.`,
+            overlap: [`game:${game.gameId}`, ...eliminated.map(({ entryId }) => `eliminated:${entryId}`)] });
+        } else {
+          const needs = branch.entries.find((entry) => entry.requiresThisWinner);
+          if (needs) stories.push({ key, gameId: game.gameId, priority: 83, headline: `${label(needs.entryId)} needs a win from ${winner}`,
+            detail: `That result is necessary to keep a path to first open.`, overlap: [`game:${game.gameId}`, `eliminated:${needs.entryId}`] });
+        }
+      }
+
+      // Count only later picks that would be knocked out by an official loss here.
+      const analysis = deriveGameImplications({ topology, gameId: game.gameId, results, subject: cohort[0], rivals: cohort,
+        currentScores: cohortScores });
+      for (const exposure of analysis.exposure) {
+        const teamId = exposure.teamId;
+        const future = [exposure.currentFuturePoints, ...(exposure.rivalExposure ?? []).map((rival) => rival.currentFuturePoints)].filter(Boolean);
+        const totalFuture = future.reduce((sum, points) => sum + points, 0);
+        const totalImmediate = exposure.immediatePointsIfWinner + (exposure.rivalExposure ?? []).reduce((sum, row) => sum + row.immediatePointsIfWinner, 0);
+        if (future.length >= 2 && future.length >= Math.ceil(cohort.length / 2) && totalFuture > totalImmediate) {
+          stories.push({ key: `exposure-${game.gameId}-${teamId}`, gameId: game.gameId, priority: 61,
+            headline: `The Group has a lot riding on ${team(teamId)}`,
+            detail: `A loss would take ${possiblePoints(0, totalFuture)} off the board across ${future.length} brackets.`,
+            overlap: [`game:${game.gameId}`, `team:${teamId}`] });
+        }
+      }
+    }
     if (final && upcoming.some((game) => game.gameId === final.id) &&
         (overall?.entries.filter((entry) => entry.clinchedShareOnPoints && entry.tiebreakerCanDecideFirst).length ?? 0) >= 2) {
-      stories.push({ gameId: final.id, priority: 3, text: "The combined championship score could decide first place." });
-    }
-    for (const game of upcoming) {
-      if (stories.some((story) => story.gameId === game.gameId)) continue;
-      const split = consensus.games.find((row) => row.gameId === game.gameId);
-      const lone = split?.teams.find((row) => row.unique && game.teams.includes(row.teamId));
-      const other = split?.teams.find((row) => row.teamId !== lone?.teamId && row.count >= 2 && game.teams.includes(row.teamId));
-      const entrant = lone && cohort.find((entry) => entry.picks[game.gameId] === lone.teamId);
-      if (lone && other && entrant) {
-        const immediate = scores.get(entrant.id)?.breakdown.find((row) => row.gameId === game.gameId)?.possiblePoints ?? 0;
-        if (immediate) stories.push({ gameId: game.gameId, priority: 0,
-          text: `${label(entrant.id)} is the only bracket on ${team(lone.teamId)}. A win would be worth ${pointLabel(immediate)} to that bracket.` });
-      }
+      stories.push({ key: "tiebreak", gameId: final.id, priority: 101,
+        headline: "The championship score could decide first",
+        detail: "At least two brackets are guaranteed to share first on points. The closest combined-score prediction could break the tie.",
+        overlap: [`game:${final.id}`] });
     }
     const status = overall?.entries ?? [];
     const first = currentLeaders[0];
     const second = currentLeaders.find(({ entry }) => first && entry.id !== first.entry.id);
     if (first && second && first.score.pointsEarned !== second.score.pointsEarned) {
       for (const game of upcoming) {
-        if (stories.some((story) => story.gameId === game.gameId)) continue;
+        if (stories.some((story) => story.gameId === game.gameId && story.priority >= 80)) continue;
         const challenger = second.entry.picks[game.gameId];
         const leaderPick = first.entry.picks[game.gameId];
         const points = second.score.breakdown.find((row) => row.gameId === game.gameId)?.possiblePoints ?? 0;
         if (challenger && leaderPick && challenger !== leaderPick && game.teams.includes(challenger) && game.teams.includes(leaderPick) &&
             points > first.score.pointsEarned - second.score.pointsEarned) {
-          stories.push({ gameId: game.gameId, priority: 1,
-            text: `A win by ${team(challenger)} would put ${label(second.entry.id)} ahead of ${label(first.entry.id)} on points from this game alone.` });
+          stories.push({ key: `lead-${game.gameId}`, gameId: game.gameId, priority: 81,
+            headline: `${label(second.entry.id)} could pass ${label(first.entry.id)}`,
+            detail: `A win by ${team(challenger)} would put ${label(second.entry.id)} ahead on points from this game alone.`,
+            overlap: [`game:${game.gameId}`] });
         }
       }
     }
@@ -165,10 +237,10 @@ export function buildInsightsOverview({ context, perspective, topology, results,
     const rankings = complete ? rankBracketEntries(scored, officialTotal,
       ({ entry, score }) => ({ points: score.pointsEarned, rules: entry.rulesSnapshot, frozenPrediction: entry.frozenPrediction }), (a, b) => a.entry.id - b.entry.id) : [];
     const leader = rankings[0];
-    stories.sort((a, b) => b.priority - a.priority);
     return {
       total: cohort.length,
-      stories: stories.filter((story, index) => stories.findIndex((other) => other.gameId === story.gameId) === index).slice(0, 5),
+      stories: selectInsightsStories(stories),
+      championshipSummary: bracketChampionshipSummary(consensus.champion, cohort.length, team),
       champions: consensus.champion.map((row) => ({ team: team(row.teamId), count: row.count,
         status: final && results[final.id] === row.teamId ? "Won" : final && scored.every(({ entry, score }) => entry.picks[final.id] !== row.teamId ||
             ["eliminated", "incorrect"].includes(score.breakdown.find((pick) => pick.gameId === final.id)?.status ?? "")) ? "Out" : null })),

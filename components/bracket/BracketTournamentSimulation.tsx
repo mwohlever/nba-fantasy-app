@@ -52,7 +52,7 @@ export default function BracketTournamentSimulation() {
           const preset = loadSimulationPreset(event.target.value, state.revision); setState(preset.state); setGameId(preset.gameId); setEntryId(preset.entryId);
           setContestLocked(preset.contestLocked); setTab("implications"); setShowGame(true); setError("");
         }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">{simulationPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}</select></label>
-        <p className="text-xs text-slate-300">{(state.preset === "standard" || state.preset === "watch-upset" || state.preset?.startsWith("exact-")) ? "All entrants use 10 / 20 / 40 / 80 scoring." : "Some scenarios give Casey different frozen scoring to exercise snapshot handling."}</p>
+        <p className="text-xs text-slate-300">{(state.preset === "standard" || state.preset === "watch-upset" || state.preset?.startsWith("exact-") || state.preset?.startsWith("story-")) ? "All entrants use 10 / 20 / 40 / 80 scoring." : "Some scenarios give Casey different frozen scoring to exercise snapshot handling."}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-xs font-bold">CFP game<select aria-label="Simulation game" value={gameId} onChange={(event) => { setGameId(event.target.value); setShowGame(true); setError(""); }} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm">
             {simulationTopology.games.map((game) => <option key={game.id} value={game.id}>{round(game.roundKey)} · Game {game.gameOrder}</option>)}

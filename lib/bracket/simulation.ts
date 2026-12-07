@@ -210,12 +210,26 @@ export const simulationPresets = [
   { id: "opposed", label: "Opposing semifinal picks" }, { id: "shared", label: "Earn today; preserve a rival’s bigger path" },
   { id: "eliminated", label: "Viewed pick already eliminated" }, { id: "upset", label: "Major upset and lost future picks" },
   { id: "championship", label: "Championship: split contest" }, { id: "complete", label: "Completed tournament and final positions" },
+  { id: "story-finalists", label: "Insights · Shared champion, unique finalist" },
+  { id: "story-lookalikes", label: "Insights · Similar brackets, different champions" },
+  { id: "story-contrast", label: "Insights · Contrasting first-round picks" },
+  { id: "story-indirect", label: "Insights · A rival’s result matters after your pick is out" },
   ...Object.entries(exactPresets).map(([id, preset]) => ({ id, label: preset.label })),
 ];
 
 export function simulationEntriesFor(state: SimulationState) {
   const entries = simulationEntries.map((entry) => ({ ...entry, picks: { ...entry.picks }, rules: { ...entry.rules } }));
   if (state.preset === "standard" || state.preset === "watch-upset" || state.preset && state.preset in exactPresets) for (const entry of entries) entry.rules = { ...simulationEntries[0].rules };
+  if (state.preset?.startsWith("story-")) for (const [index, entry] of entries.entries()) {
+    entry.rules = { ...simulationEntries[0].rules };
+    if (state.preset === "story-finalists") {
+      if (index === 2) Object.assign(entry.picks, { "qf-3": "sim-team-2", "sf-2": "sim-team-2" });
+      else entry.picks = { ...simulationEntries[3].picks };
+      entry.picks.champ = "sim-team-2";
+    } else if (state.preset === "story-lookalikes" && index === 1) {
+      entry.picks = { ...simulationEntries[0].picks, champ: "sim-team-2" };
+    }
+  }
   if (state.preset === "quiet") for (const entry of entries) { entry.picks = { ...simulationEntries[3].picks }; entry.rules = { ...simulationEntries[0].rules }; }
   if (state.preset === "unanimous") for (const [index, entry] of entries.entries()) {
     entry.picks = { ...simulationEntries[0].picks, "qf-1": "sim-team-8", "qf-2": index < 2 ? "sim-team-5" : "sim-team-4",
@@ -244,7 +258,7 @@ export function loadSimulationPreset(preset: string, revision = 0) {
   if (!simulationPresets.some((row) => row.id === preset)) throw new Error("Unknown simulation preset.");
   let state: SimulationState = { ...initialSimulationState(), preset, revision: revision + 1 };
   let gameId = "r1-1", entryId = preset === "unique" ? 2 : preset === "watch-upset" ? 3 : 1;
-  if (preset === "eliminated") { state = transitionSimulation(state, "r1-1", "official_final", "sim-team-9"); gameId = "qf-1"; entryId = 2; }
+  if (preset === "eliminated" || preset === "story-indirect") { state = transitionSimulation(state, "r1-1", "official_final", "sim-team-9"); gameId = "qf-1"; entryId = 2; }
   if (preset === "upset") { state = transitionSimulation(state, "r1-1", "official_final", "sim-team-9"); entryId = 2; }
   if (preset === "opposed") { state = prepareSimulationMatchup(state, "sf-1", 1); gameId = "sf-1"; }
   if (preset === "championship" || preset === "complete") {

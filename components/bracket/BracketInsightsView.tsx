@@ -79,8 +79,8 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
           {participant.outlook && <p className="mt-3 font-semibold text-sky-200">{participant.outlook}</p>}
         </div>
         <div className="space-y-2">
-          <h2 className="text-lg font-black">Rooting guide</h2>
-          {!participant.guide.length && <p className={muted}>No upcoming matchups are set right now.</p>}
+          <h2 className="text-lg font-black">Key Rooting Interests</h2>
+          {!participant.guide.length && <p className={muted}>No key rooting interests stand out right now.</p>}
           {participant.guide.map((game) => <article key={game.gameId} className={panel}>
             <p className="text-xs font-bold text-sky-300">{bracketRoundLabel(game.round)} · {game.status === "in_progress" ? "Live" : game.status === "updating"
               ? "Awaiting official result" : game.scheduledAt ? new Date(game.scheduledAt).toLocaleString() : "Kickoff TBD"}</p>
@@ -89,7 +89,8 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             {game.interests.map((interest) => <p key={interest.team} className={muted}>
               A loss by {interest.team} would cost this bracket {possiblePoints(interest.immediate, interest.downstream)}.
             </p>)}
-            {!game.interests.length && <p className={muted}>No pick points at stake for this bracket.</p>}
+            {!game.interests.length && game.preferred && <p className={muted}>This bracket has no points to earn here, but the result can change its standing.</p>}
+            {game.groupNote && <p className={muted}>{game.groupNote}</p>}
             {game.preferred && <p className="mt-2 text-sm font-semibold text-emerald-200">Better for the standings: {game.preferred.team}. {game.preferred.reason}</p>}
             <GameLink gameId={game.gameId} href={href} onGame={onGame}>Game implications →</GameLink>
           </article>)}
@@ -106,20 +107,22 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
           {competition.final ? <div className={panel}><h2 className="text-lg font-black">{competition.final.awaitingScore ? "First on bracket points"
             : competition.final.leaders.length === 1 ? "Group winner" : "Shared first place"}</h2>
             <p className={muted}>{competition.final.leaders.join(", ")} · {pointLabel(competition.final.points)}{competition.final.awaitingScore ? " · Awaiting the official championship score" : ""}</p></div> : null}
-          {competition.stories.length > 0 && <div className={panel}><h2 className="text-lg font-black">Games that could change the Group</h2>
-            <ul className="mt-2 divide-y divide-slate-700">{competition.stories.map((story) => <li key={story.text} className="pt-3">
-              <p className="font-semibold">{story.text}</p>
-              <GameLink gameId={story.gameId} href={href} onGame={onGame}>Game implications →</GameLink>
+          {competition.stories.length > 0 && <div className={panel}><h2 className="text-lg font-black">Around the Group</h2>
+            <ul className="mt-2 divide-y divide-slate-700">{competition.stories.map((story) => <li key={story.key} className="py-3">
+              <h3 className="font-semibold">{story.headline}</h3>
+              {story.detail && <p className={muted}>{story.detail}</p>}
+              {story.gameId && <GameLink gameId={story.gameId} href={href} onGame={onGame}>Game implications →</GameLink>}
             </li>)}</ul></div>}
-          {!competition.final && competition.total > 1 && <div className={panel}><h2 className="text-lg font-black">The race for first</h2>
-            <p className={muted}>{competition.clinched.length ? `${competition.clinched.join(", ")} secured first place.`
+          {!competition.final && (competition.clinched.length > 0 || competition.eliminated > 0 || competition.paths.length > 0) && <div className={panel}><h2 className="text-lg font-black">The race for first</h2>
+            {(competition.clinched.length > 0 || competition.eliminated > 0) && <p className={muted}>{competition.clinched.length ? `${competition.clinched.join(", ")} secured first place.`
               : competition.eliminated ? `${competition.contenders} still in contention · ${competition.eliminated} out of the race for first`
-                : "First place is still open."}</p>
+                : ""}</p>}
             {competition.paths.length > 0 && <ul className="mt-2 space-y-2 text-sm text-slate-300">{competition.paths.map((path) => <li key={path.label}>
               One path to first on points for {path.label}: {path.winners.join(" → ")}.
             </li>)}</ul>}
           </div>}
           {competition.champions.length > 0 && <div className={panel}><h2 className="text-lg font-black">Championship picks</h2>
+            {competition.championshipSummary && <p className={muted}>{competition.championshipSummary}</p>}
             <ul className="mt-2 space-y-1 text-sm text-slate-300">{competition.champions.map((row) => <li key={row.team}>{row.team} · {row.count} of {competition.total}{row.status ? ` · ${row.status}` : ""}</li>)}</ul>
           </div>}
         </>}

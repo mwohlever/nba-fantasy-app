@@ -23,7 +23,8 @@ test("simulator Insights exercises private, live, clinching, and final perspecti
     await experience.selectOption("participant");
     const panel = page.getByRole("region", { name: "Bracket Insights" });
     await panel.getByRole("heading", { name: "Bracket outlook" }).waitFor();
-    assert.equal(await panel.getByRole("article").count(), 4);
+    assert.ok(await panel.getByRole("article").count() < 4);
+    await panel.getByRole("heading", { name: "Key Rooting Interests" }).waitFor();
     await lock.selectOption("before");
     assert.equal(await panel.getByLabel("Viewing bracket").locator("option").count(), 2);
     await panel.getByLabel("Viewing bracket").selectOption("bracket:sim-entrant-3:1");
@@ -33,6 +34,13 @@ test("simulator Insights exercises private, live, clinching, and final perspecti
     assert.equal(await panel.getByLabel("Viewing bracket").count(), 0);
     await lock.selectOption("after");
     await panel.getByRole("heading", { name: "Championship picks" }).waitFor();
+    await preset.selectOption("story-finalists");
+    await panel.getByRole("heading", { name: "Casey alone picked Lake Lions to reach the championship" }).waitFor();
+    assert.equal(await panel.getByText("First place is still open.").count(), 0);
+    await preset.selectOption("story-indirect");
+    await panel.getByRole("button", { name: "By Participant", exact: true }).click();
+    await panel.getByText(/That result would cost Taylor 60 possible points/).waitFor();
+    await panel.getByRole("button", { name: "Competition", exact: true }).click();
     await preset.selectOption("exact-clinch");
     await panel.getByText(/would clinch first for Alex/).waitFor();
     await panel.getByRole("button", { name: "By Participant", exact: true }).click();

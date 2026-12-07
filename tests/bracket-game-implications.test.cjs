@@ -477,8 +477,7 @@ test('Insights exposes only authorized drafts before lock and waits for complete
   assert.equal(participant.subject.isManagedByViewer, true);
   assert.deepEqual([...new Set(participant.subjects.map(subject => subject.entrantId))], ['managed']);
   assert.equal(participant.overview.competition, null);
-  assert.deepEqual(participant.overview.participant.guide.map(game => game.gameId), ['left', 'right']);
-  assert.equal(participant.overview.participant.guide[0].interests[0].immediate, 1);
+  assert.deepEqual(participant.overview.participant.guide, []);
   assert.ok(participant.overview.participant.guide.every(game => game.preferred === null));
   assert.ok('error' in await getBracketGameImplications(user, 'contest1', { overview: 'participant', entryId: 1 }));
   const early = await getBracketGameImplications(user, 'contest1', { overview: 'competition' });

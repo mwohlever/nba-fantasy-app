@@ -167,11 +167,40 @@ test('Insights distinguishes strategic outcomes from original picks and keeps Co
   assert.ok(personal.participant.guide.some(game => game.original === 'Forest Owls' && game.preferred?.team === 'Mountain Bulls'));
   const group = sim.simulationInsights(fixture.state, fixture.entryId, false, 'competition');
   assert.deepEqual(group.competition, sim.simulationInsights(fixture.state, 2, false, 'competition').competition);
-  assert.match(group.competition.stories[0].text, /first-place hopes/);
+  assert.match(group.competition.stories[0].detail, /first-place hopes/);
   assert.equal(sim.simulationInsights(fixture.state, fixture.entryId, true, 'competition').competition, null);
 
   const completed = scenario('exact-correction');
   const final = sim.simulationInsights(completed.state, completed.entryId, false, 'competition');
   assert.equal(final.competition.final.points, 280);
   assert.deepEqual(final.competition.final.leaders, ['Alex']);
+});
+
+test('Insights combines contrarian patterns, keeps favorite picks distinct, and surfaces indirect stakes', () => {
+  const overview = (preset, perspective, preLock = false) => {
+    const { state, entryId } = sim.loadSimulationPreset(preset);
+    return sim.simulationInsights(state, entryId, preLock, perspective);
+  };
+  const contrasting = overview('story-contrast', 'competition').competition;
+  assert.equal(contrasting.stories.filter(story => story.headline.includes('first round')).length, 1);
+  assert.match(contrasting.stories.find(story => story.key.startsWith('contrarian')).detail, /4 of 4 games/);
+  assert.equal(contrasting.stories.filter(story => story.headline.includes('reach the final')).length, 1);
+  assert.equal(contrasting.championshipSummary, 'All 4 brackets picked different champions.');
+
+  const finalists = overview('story-finalists', 'competition').competition;
+  assert.equal(finalists.championshipSummary, 'Every bracket picked Harbor Bears to win it all.');
+  const unique = finalists.stories.find(story => story.headline.includes('Casey alone picked Lake Lions'));
+  assert.match(unique.headline, /reach the championship/);
+  assert.equal(unique.gameId, undefined);
+  const similar = overview('story-lookalikes', 'competition').competition.stories.find(story => story.key.startsWith('similar'));
+  assert.match(similar.detail, /10 of the 11.*different champions/);
+
+  const indirect = overview('story-indirect', 'participant').participant.guide.find(game => game.gameId === 'qf-1');
+  assert.equal(indirect.originalInMatchup, false);
+  assert.deepEqual(indirect.interests, []);
+  assert.equal(indirect.preferred.team, 'Lake Lions');
+  assert.match(indirect.groupNote, /Taylor 60 possible points/);
+  assert.ok(overview('story-indirect', 'participant', true).participant.guide.every(game => !game.groupNote && !game.preferred));
+  assert.deepEqual(overview('quiet', 'participant').participant.guide, []);
+  assert.ok(overview('exact-tiebreak', 'competition').competition.stories.some(story => /championship score could decide first/.test(story.headline)));
 });
