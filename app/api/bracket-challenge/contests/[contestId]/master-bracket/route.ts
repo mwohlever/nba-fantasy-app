@@ -87,28 +87,39 @@ export async function GET(
       throw new Error("Invalid bracket number.");
     }
 
-    if (Number.isInteger(entryId) && entryId > 0) {
+    const locked = shouldFreezeBracketEntry({ contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt });
+    if (locked) {
       const entryResult = await supabaseAdmin.from("bracket_entries")
-        .select("id, entrant_id, master_bracket_id, status, locked_at, picks_snapshot, tiebreaker_value, bracket_master_brackets(bracket_number, name), bracket_entrants(account_user_id, managing_user_id, display_name)")
-        .eq("id", entryId).eq("contest_id", contestId).eq("competition_id", resolved.challenge.competition.id).maybeSingle();
+        .select("id, entrant_id, master_bracket_id, status, locked_at, picks_snapshot, rules_snapshot, tiebreaker_value, bracket_master_brackets(bracket_number, name), bracket_entrants(account_user_id, managing_user_id, display_name)")
+        .eq("contest_id", contestId).eq("competition_id", resolved.challenge.competition.id);
       if (entryResult.error) throw new Error(`Failed to load frozen bracket: ${entryResult.error.message}`);
-      type FrozenEntrant = { account_user_id: string | null; managing_user_id: string | null; display_name: string };
-      type FrozenMaster = { bracket_number: number; name: string | null };
-      const entry = entryResult.data as unknown as {
-        id: number; entrant_id: string; master_bracket_id: string; status: string;
-        locked_at: string | null; picks_snapshot: Record<string, string> | null; tiebreaker_value: number | null;
-        bracket_master_brackets: FrozenMaster | FrozenMaster[] | null;
-        bracket_entrants: FrozenEntrant | FrozenEntrant[] | null;
-      } | null;
-      if (!entry?.locked_at) return NextResponse.json({ success: false, error: "Frozen bracket not found." }, { status: 404 });
-      const entrant = Array.isArray(entry.bracket_entrants) ? entry.bracket_entrants[0] : entry.bracket_entrants;
-      const owner = entrant?.account_user_id === resolved.user.id || entrant?.managing_user_id === resolved.user.id;
-      if (!shouldFreezeBracketEntry({ contestStatus: resolved.challenge.contest.status, contestLockAt: resolved.challenge.contest.lockAt }) && !owner) {
-        return NextResponse.json({ success: false, error: "This bracket is private until the contest locks." }, { status: 403 });
+      const entries = entryResult.data ?? [];
+      if (entries.some((entry) => !entry.locked_at || !entry.picks_snapshot || !entry.rules_snapshot)) {
+        return NextResponse.json({ success: false, error: "Frozen brackets are still being prepared. Refresh shortly." }, { status: 409 });
       }
-      return NextResponse.json({ success: true, entrants: [], selectedEntrantId: entry.entrant_id, contestEntry: { id: entry.id, status: entry.status, lockedAt: entry.locked_at },
-        masterBracket: { id: entry.master_bracket_id, bracketNumber: Number((Array.isArray(entry.bracket_master_brackets) ? entry.bracket_master_brackets[0] : entry.bracket_master_brackets)?.bracket_number ?? 1), name: (Array.isArray(entry.bracket_master_brackets) ? entry.bracket_master_brackets[0] : entry.bracket_master_brackets)?.name ?? null, entrantName: entrant?.display_name ?? null, status: entry.status, tiebreakerValue: entry.tiebreaker_value, picks: entry.picks_snapshot ?? {}, readOnly: !owner } }, { headers: { "Cache-Control": "no-store" } });
+      const subjects = entries.map((entry) => {
+        const entrant = Array.isArray(entry.bracket_entrants) ? entry.bracket_entrants[0] : entry.bracket_entrants;
+        const master = Array.isArray(entry.bracket_master_brackets) ? entry.bracket_master_brackets[0] : entry.bracket_master_brackets;
+        const number = master?.bracket_number ?? 1;
+        return { entryId: entry.id, entrantId: entry.entrant_id, bracketNumber: number,
+          label: resolved.challenge.contest.maxBracketsPerEntrant === 1 && !master?.name ? entrant?.display_name : `${entrant?.display_name} · ${master?.name || `Bracket ${number}`}`,
+          entrantName: entrant?.display_name ?? null, isAccountOwner: entrant?.account_user_id === resolved.user.id,
+          isManagedByViewer: entrant?.managing_user_id === resolved.user.id };
+      });
+      const selected = subjects.find((subject) => entryId > 0 ? subject.entryId === entryId : entrantId && subject.entrantId === entrantId && subject.bracketNumber === bracketNumber)
+        ?? subjects.find((subject) => subject.isAccountOwner && subject.bracketNumber === 1)
+        ?? subjects.find((subject) => subject.isAccountOwner) ?? subjects.find((subject) => subject.isManagedByViewer);
+      const entry = entries.find((row) => row.id === selected?.entryId);
+      if (!entry || !selected) return NextResponse.json({ success: true, entrants: [], subjects, contestEntry: null, masterBracket: null }, { headers: { "Cache-Control": "no-store" } });
+      const master = Array.isArray(entry.bracket_master_brackets) ? entry.bracket_master_brackets[0] : entry.bracket_master_brackets;
+      return NextResponse.json({ success: true, entrants: [], subjects, selectedEntrantId: entry.entrant_id,
+        contestEntry: { id: entry.id, status: entry.status, lockedAt: entry.locked_at },
+        masterBracket: { id: entry.master_bracket_id, bracketNumber: selected.bracketNumber, name: master?.name ?? null,
+          entrantName: selected.entrantName, status: entry.status, tiebreakerValue: entry.tiebreaker_value,
+          rulesSnapshot: entry.rules_snapshot, picks: entry.picks_snapshot ?? {}, readOnly: !selected.isAccountOwner && !selected.isManagedByViewer },
+      }, { headers: { "Cache-Control": "no-store" } });
     }
+    if (entryId > 0) return NextResponse.json({ success: false, error: "This bracket is private until the contest locks." }, { status: 403 });
 
     if (
       bracketNumber >
@@ -120,7 +131,7 @@ export async function GET(
     }
 
     const entrants = await listAccountEntrants(resolved.user);
-    const selectedEntrantId = entrantId || entrants.find((entrant) => entrant.kind === "account")?.id;
+    const selectedEntrantId = entrants.some((entrant) => entrant.id === entrantId) ? entrantId! : entrants.find((entrant) => entrant.kind === "account")?.id;
     if (!selectedEntrantId) throw new Error("Unable to find your primary entrant.");
     const masterBracket = await getOrCreateMasterBracket(resolved.user, resolved.challenge.competition.id, bracketNumber, selectedEntrantId);
     const namesResult = await supabaseAdmin.from("bracket_master_brackets")

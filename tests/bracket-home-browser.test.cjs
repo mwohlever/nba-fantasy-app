@@ -47,7 +47,8 @@ test("Home browser keeps global competitions distinct from active-Group contests
 
 test("Home cards preserve existing contest navigation and expose unavailable global competitions without a link", () => {
   const page = fs.readFileSync(path.join(root, "app/bracket-challenge/page.tsx"), "utf8");
-  assert.match(page, /href=\{`\/bracket-challenge\/\$\{encodeURIComponent\(item\.contest\.contestId\)\}`\}/);
+  assert.match(page, /href=\{contestHref\(item\.contest\.contestId\)\}/);
+  assert.match(page, /id === params\.get\("contestId"\) && selection\.size/);
   assert.match(page, /Not set up for this Group/);
   assert.match(page, /Group contest unavailable/);
   assert.match(page, /aria-label="Bracket Challenge filters"/);

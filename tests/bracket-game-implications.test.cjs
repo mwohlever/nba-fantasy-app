@@ -399,7 +399,7 @@ test('championship score-only corrections refresh recaps and reorder equally sco
   assert.ok(!queries.includes('bracket_master_picks'));
 });
 
-test('watch selection is restricted to owned brackets in the authorized contest, even after lock', async () => {
+test('watch selection allows frozen Group brackets after lock and keeps drafts private', async () => {
   for (const locked of [false, true]) {
     setup(locked);
     for (const row of tables.bracket_games) row.provider_event_id = null;
@@ -407,10 +407,10 @@ test('watch selection is restricted to owned brackets in the authorized contest,
       competition_id: 1, provider_team_id: id, seed: seed + 1, display_name: id,
     }));
     const watch = await getBracketGameImplications(user, 'contest1', { watch: true });
-    assert.ok(watch.subjects.every(subject => subject.entrantId === 'managed'));
+    assert.equal(watch.subjects.some(subject => subject.entrantId !== 'managed'), locked);
     assert.equal(watch.subject.entrantId, 'managed');
     assert.ok(watch.watchGames.every(game => game.gameId !== "final"));
-    assert.ok('error' in await getBracketGameImplications(user, 'contest1', { watch: true, entryId: 1 }));
+    assert.equal('error' in await getBracketGameImplications(user, 'contest1', { watch: true, entryId: 1 }), !locked);
     if (!locked) assert.doesNotMatch(JSON.stringify(watch.watchGames), /Josh|Jordan/);
     activeLeague = 'league2';
     assert.equal(await getBracketGameImplications(user, 'contest1', { watch: true }), null);

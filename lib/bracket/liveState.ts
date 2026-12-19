@@ -8,7 +8,7 @@ export function parseBracketLiveState(search: string) {
   const tab: BracketGameCenterTab = value === "pbp" || value === "stats" || value === "implications" ? value : "summary";
   const entryId = Number(params.get("entryId"));
   const entrantId = params.get("entrantId");
-  const bracketNumber = Number(params.get("bracket") ?? params.get("bracketNumber"));
+  const bracketNumber = Number(params.get("bracket") ?? params.get("bracketNumber") ?? "1");
   const selectionRequested = ["entryId", "entrantId", "bracket", "bracketNumber"].some((key) => params.has(key));
   let selection: ImplicationSelection | null = null;
   if (params.has("entryId")) {
@@ -40,10 +40,10 @@ export function bracketLiveSearch(search: string, change: {
 }
 
 export function resolveImplicationSubject(subjects: ImplicationSubject[], selection: ImplicationSelection | null, selectionRequested: boolean) {
-  if (selectionRequested) return selection ? subjects.find((subject) => selection.entryId !== undefined
-    ? subject.entryId === selection.entryId : subject.entrantId === selection.entrantId && subject.bracketNumber === selection.bracketNumber) ?? null : null;
-  const personal = subjects.filter((subject) => subject.isAccountOwner);
-  return personal.length === 1 ? personal[0] : null;
+  const requested = selectionRequested && selection ? subjects.find((subject) => selection.entryId !== undefined
+    ? subject.entryId === selection.entryId : subject.entrantId === selection.entrantId && subject.bracketNumber === selection.bracketNumber) : undefined;
+  return requested ?? subjects.find((subject) => subject.isAccountOwner && subject.bracketNumber === 1)
+    ?? subjects.find((subject) => subject.isAccountOwner) ?? subjects.find((subject) => subject.isManagedByViewer) ?? null;
 }
 
 export function selectionForSubject(subject: ImplicationSubject): ImplicationSelection {

@@ -153,14 +153,14 @@ export function simulationWatch(state: SimulationState, entryId: number, preLock
   const selection = { entryId };
   const context = simulationResponse(state, undefined, selection, preLock);
   const upcoming = simulationTopology.games.filter((node) => !state.results[node.id]);
-  const games = upcoming.map((node) => ({ node, ...simulationMatchup(state, node.id) }));
+  const games = upcoming.filter((node) => node.roundOrder === Math.min(...upcoming.map((game) => game.roundOrder))).map((node) => ({ node, ...simulationMatchup(state, node.id) }));
   const resolved = games.filter(({ matchup }) => matchup.participants.a.team && matchup.participants.b.team);
   const exact = !preLock ? analyzeUpcomingCompetitionScenarios({
     topology: simulationTopology, results: state.results, entries: simulationEntriesFor(state), subjectId: entryId,
   }, resolved.map(({ node }) => node.id)) : null;
   return { ...context, games: rankGamesToWatch(games.map(({ node, matchup, provider }) => ({
     response: { ...simulationResponse(state, node.id, selection, preLock, false), competitionScenarios: exact?.get(node.id) },
-    matchup, provider,
+    roundOrder: node.roundOrder, matchup, provider,
   }))) };
 }
 

@@ -203,7 +203,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
   const bracketRoutes = bracketContestId
     ? bracketChallengeRoutes(bracketContestId)
     : null;
-  if (bracketRoutes && pathname.startsWith(`/bracket-challenge/${bracketContestId}/`)) {
+  if (bracketRoutes && bracketContestId && (pathname === `/bracket-challenge/${bracketContestId}` || pathname.startsWith(`/bracket-challenge/${bracketContestId}/`))) {
     const bracketContext = new URLSearchParams();
     for (const key of ["entryId", "entrantId", "bracket", "bracketNumber"]) {
       const value = searchParams.get(key);
@@ -214,6 +214,8 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
     }
     bracketContext.delete("bracketNumber");
     if (bracketContext.size) {
+      bracketRoutes.home += "?" + new URLSearchParams({ contestId: bracketContestId, ...Object.fromEntries(bracketContext) });
+      bracketRoutes.leaderboard += `?${bracketContext}`;
       bracketRoutes.bracket += `?${bracketContext}`;
       bracketRoutes.liveScores += `?${bracketContext}`;
       bracketRoutes.insights += `?${bracketContext}`;

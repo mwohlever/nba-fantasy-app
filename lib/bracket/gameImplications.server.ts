@@ -68,9 +68,9 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
   const subjectFor = (master: Master, entrant: Entrant, row?: Entry): ImplicationSubject => ({
     contestId, competitionId: detail.competition.id, entryId: row ? Number(row.id) : null,
     masterBracketId: master.id, entrantId: entrant.id, bracketNumber: master.bracket_number,
-    label: `${entrant.display_name} · ${master.name || `Bracket ${master.bracket_number}`}`,
+    label: detail.contest.maxBracketsPerEntrant === 1 && !master.name ? entrant.display_name : `${entrant.display_name} · ${master.name || `Bracket ${master.bracket_number}`}`,
     entrantName: entrant.display_name, isAccountOwner: entrant.account_user_id === user.id,
-    ...(request.overview ? { isManagedByViewer: entrant.managing_user_id === user.id } : {}),
+    isManagedByViewer: entrant.managing_user_id === user.id,
     snapshotStatus: row?.locked_at ? row.picks_snapshot && row.rules_snapshot ? "frozen" : "pending" : locked ? "pending" : "draft",
   });
   const allSubjects = rows.filter((row) => consistent(row) && (locked || (owns(one(row.bracket_entrants)) && one(row.bracket_entrants)?.is_active)))
@@ -94,14 +94,14 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
       }
     }
   }
-  const subjects = request.watch ? allSubjects.filter((subject) => !locked || rows.some((row) =>
-    Number(row.id) === subject.entryId && owns(one(row.bracket_entrants)) && one(row.bracket_entrants)?.is_active)) : allSubjects;
+  const subjects = allSubjects;
   const hasSelection = request.entryId !== undefined || request.entrantId !== undefined;
-  const subject = request.entryId !== undefined ? subjects.find((row) => row.entryId === request.entryId)
-    : request.entrantId ? subjects.find((row) => row.entrantId === request.entrantId && row.bracketNumber === request.bracketNumber)
-      : request.watch || request.overview === "participant" ? subjects.find((row) => row.isAccountOwner && row.bracketNumber === 1)
-        ?? subjects.find((row) => row.isManagedByViewer) ?? subjects[0] : undefined;
-  if (hasSelection && !subject) return { error: "Bracket not found or private in this contest." };
+  const requested = request.entryId !== undefined ? subjects.find((row) => row.entryId === request.entryId)
+    : request.entrantId ? subjects.find((row) => row.entrantId === request.entrantId && row.bracketNumber === request.bracketNumber) : undefined;
+  const subject = requested ?? (request.watch || request.overview === "participant"
+    ? subjects.find((row) => row.isAccountOwner && row.bracketNumber === 1)
+      ?? subjects.find((row) => row.isAccountOwner) ?? subjects.find((row) => row.isManagedByViewer) : undefined);
+  if (hasSelection && !requested) return { error: "Bracket not found or private in this contest." };
   const officialTotal = officialChampionshipTotal(detail.games);
   const gameSummary = (row: typeof detail.games[number]) => {
     const score = row.roundKey === "championship" ? officialBracketGameScore(row) : null;
@@ -196,7 +196,8 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     if (!upcoming.length || (!scenarioInput && !Object.values(picks).some(Boolean))) return result;
     const currentScores = new Map([viewedEntry, ...(frozenEntries ?? [])].map((entry) =>
       [entry, scoreBracket(topology, entry.picks, results, entry.rules)]));
-    const resolved = upcoming.filter((row) => resolveBracketGame(topology, row.gameKey, results).teamIds.every(Boolean));
+    const currentRound = Math.min(...upcoming.map((row) => row.roundOrder));
+    const resolved = upcoming.filter((row) => row.roundOrder === currentRound && resolveBracketGame(topology, row.gameKey, results).teamIds.every(Boolean));
     const scenarios = scenarioInput ? analyzeUpcomingCompetitionScenarios(scenarioInput, resolved.map((row) => row.gameKey)) : null;
     const { buildBracketLiveScoresModel, getBracketLiveScoresForDetail } = await import("./liveScores.server");
     const shouldCheckProvider = resolved.some((row) => row.providerEventId &&
@@ -208,7 +209,7 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
       return matchup ? [{
         response: { ...result, subjects: allSubjects, game: gameSummary(row), analysis: analyze(row.gameKey, currentScores),
           competitionScenarios: scenarios?.get(row.gameKey) },
-        matchup, provider: matchup.provider.mappingState === "valid" ? matchup.provider.game ?? null : null,
+        roundOrder: row.roundOrder, matchup, provider: matchup.provider.mappingState === "valid" ? matchup.provider.game ?? null : null,
       }] : [];
     }));
     return result;

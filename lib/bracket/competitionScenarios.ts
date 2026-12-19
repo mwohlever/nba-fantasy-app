@@ -14,6 +14,8 @@ export type ScenarioEntry = {
 function emptyStanding() {
   return {
     bestRank: Infinity, worstRank: 0,
+    minimumPointsBehindFirst: Infinity,
+    guaranteedAhead: null as number[] | null,
     canFinishFirstOnPoints: false, canWinOutrightOnPoints: false,
     clinchedShareOnPoints: true, clinchedOutrightOnPoints: true,
     canFinishFirst: false, canWinOutright: false, clinchedShare: true, clinchedOutright: true,
@@ -90,6 +92,7 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
   const subject = entries.findIndex(({ id }) => id === input.subjectId);
   if (!selected.length || subject < 0) return null;
 
+  const entryIndexes = new Map(entries.map((entry, index) => [entry.id, index]));
   const indexes = new Map(games.map(({ id }, index) => [id, index]));
   const initial = games.map(({ id }) => results[id] ?? null);
   const sources = games.map(({ sources }) => sources.map((source) =>
@@ -125,6 +128,8 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
     summary.entries.forEach((row, index) => {
       const rank = ranks[index];
       const outright = rank === 1 && leaders.length === 1;
+      row.minimumPointsBehindFirst = Math.min(row.minimumPointsBehindFirst, scores[leaders[0]] - scores[index]);
+      row.guaranteedAhead = (row.guaranteedAhead ?? entries.map((entry) => entry.id)).filter((id) => scores[entryIndexes.get(id)!] > scores[index]);
       row.bestRank = Math.min(row.bestRank, rank);
       row.worstRank = Math.max(row.worstRank, rank);
       row.canFinishFirstOnPoints ||= rank === 1;

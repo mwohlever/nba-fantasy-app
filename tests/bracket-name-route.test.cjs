@@ -25,9 +25,18 @@ let savedName;
 let updates;
 let picks;
 let createdEntrants;
+let frozenEntries = [];
 
 const db = {
   from(table) {
+    if (table === "bracket_entries") return {
+      select() {
+        const filters = {};
+        const query = { eq(key, value) { filters[key] = value; return query; },
+          then(resolve) { return Promise.resolve({ data: frozenEntries.filter(row => row.contest_id === filters.contest_id && row.competition_id === filters.competition_id), error: null }).then(resolve); } };
+        return query;
+      },
+    };
     if (table === "bracket_entrants") return {
       insert(row) {
         createdEntrants.push(row);
@@ -79,7 +88,7 @@ Module._load = function (request, parent, isMain) {
   if (request === "@/lib/supabaseAdmin") return { supabaseAdmin: db };
   return originalLoad.call(this, request, parent, isMain);
 };
-const { PATCH, POST } = require("../app/api/bracket-challenge/contests/[contestId]/master-bracket/route.ts");
+const { GET, PATCH, POST } = require("../app/api/bracket-challenge/contests/[contestId]/master-bracket/route.ts");
 Module._load = originalLoad;
 
 function setup(kind) {
@@ -161,4 +170,33 @@ test("setup cannot add entrants after the deadline, when disabled, or without co
   challenge = null;
   assert.equal((await addEntrant()).status, 404);
   assert.deepEqual(createdEntrants, []);
+});
+
+
+test("locked bracket picker reads only ready entries in the active contest and defaults to the account bracket", async () => {
+  setup("account");
+  Object.assign(challenge.contest, { status: "locked", maxBracketsPerEntrant: 1 });
+  frozenEntries = [1, 2, 3].map(id => ({
+    id, contest_id: id === 3 ? "foreign" : "contest", competition_id: 7, entrant_id: String(id),
+    master_bracket_id: "master-" + id, status: "locked", locked_at: "2026-12-19",
+    picks_snapshot: { final: String(id) }, rules_snapshot: { scoring: { final: 80 } }, tiebreaker_value: id,
+    bracket_master_brackets: { bracket_number: 1, name: null },
+    bracket_entrants: { account_user_id: id === 1 ? "user" : "other", display_name: "Player " + id },
+  }));
+  const read = async (query = "") => {
+    const response = await GET(new Request("http://localhost/master-bracket?" + query), { params: Promise.resolve({ contestId: "contest" }) });
+    return { status: response.status, body: await response.json() };
+  };
+  const other = await read("entryId=2");
+  assert.equal(other.body.masterBracket.readOnly, true);
+  assert.equal(other.body.masterBracket.tiebreakerValue, 2);
+  assert.deepEqual(other.body.subjects.map(row => row.label), ["Player 1", "Player 2"]);
+  assert.deepEqual(other.body.masterBracket.picks, { final: "2" });
+  assert.equal((await read("entryId=3")).body.contestEntry.id, 1);
+  frozenEntries[1].picks_snapshot = null;
+  assert.equal((await read("entryId=2")).status, 409);
+  challenge.contest.status = "open";
+  assert.equal((await read("entryId=2")).status, 403);
+  challenge = null;
+  assert.equal((await read("entryId=2")).status, 404);
 });

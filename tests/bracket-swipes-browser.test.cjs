@@ -15,6 +15,7 @@ test("mobile Make Picks swipes navigate rounds without saving picks or hijacking
     page.setDefaultTimeout(8_000);
     const session = await page.context().newCDPSession(page);
     const saved = [];
+    let locked = false;
     const picks = {};
     const entrants = [{ id: "self", kind: "account", displayName: "Alex" }, { id: "managed", kind: "managed", displayName: "Nico" }];
     const teams = ["Tennessee", "Georgia"].map((displayName, index) => ({
@@ -34,7 +35,7 @@ test("mobile Make Picks swipes navigate rounds without saving picks or hijacking
       if (url.pathname.endsWith("/contests/swipe-fixture")) json = {
         competition: { id: 1, name: "CFP swipe fixture", season: 2026, formatKey: "cfp" },
         group: { name: "Test Group" },
-        contest: { id: "swipe-fixture", status: "open", maxBracketsPerEntrant: 2, managedEntrantsAllowed: true, rulesSnapshot: {} },
+        contest: { id: "swipe-fixture", status: locked ? "locked" : "open", maxBracketsPerEntrant: locked ? 1 : 2, managedEntrantsAllowed: true, rulesSnapshot: {} },
         games, teams,
       };
       if (url.pathname.endsWith("/master-bracket")) {
@@ -44,6 +45,12 @@ test("mobile Make Picks swipes navigate rounds without saving picks or hijacking
           saved.push(change);
           picks[change.entrantId] = { ...picks[change.entrantId], [change.gameKey]: change.teamId };
           json = { picks: picks[change.entrantId] };
+        } else if (locked) {
+          const id = Number(url.searchParams.get("entryId")) || 1;
+          const subjects = [{ entryId: 1, label: "Alex" }, { entryId: 2, label: "Nico" }, { entryId: 3, label: "Jordan" }];
+          json = { subjects, contestEntry: { id, lockedAt: "2026-12-19" },
+            selectedEntrantId: String(id), masterBracket: { id: String(id), entrantName: subjects[id - 1].label,
+              picks: { "game-1-1": "2" }, tiebreakerValue: 48 + id, readOnly: id === 3 } };
         } else {
           json = { masterBracket: { id: entrantId, picks: picks[entrantId] ?? {}, entrantName: entrants.find(({ id }) => id === entrantId).displayName },
             entrants, selectedEntrantId: entrantId };
@@ -108,6 +115,19 @@ test("mobile Make Picks swipes navigate rounds without saving picks or hijacking
     assert.match(await activeRound(), /Championship/);
     await swipe(page.getByRole("spinbutton", { name: "Championship Total Points" }), 75, 0);
     assert.match(await activeRound(), /Championship/);
+    assert.equal(saved.length, 2);
+
+    locked = true;
+    await page.goto(base + "/bracket-challenge/swipe-fixture/bracket");
+    await page.waitForURL(/entryId=1/);
+    await page.getByRole("button", { name: "Round View" }).waitFor();
+    await page.getByLabel("Viewing bracket").selectOption("3");
+    await page.waitForURL(/entryId=3/);
+    await page.getByText("Jordan's bracket", { exact: true }).waitFor();
+    await page.getByRole("button", { name: /Championship/ }).click();
+    await page.getByText("51 points", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("spinbutton", { name: "Championship Total Points" }).count(), 0);
+    assert.match(await page.getByRole("link", { name: /implications for this bracket/ }).getAttribute("href"), /entryId=3/);
     assert.equal(saved.length, 2);
   } finally {
     await browser.close();

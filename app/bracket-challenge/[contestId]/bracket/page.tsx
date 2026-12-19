@@ -155,6 +155,9 @@ function BracketEditor({ contestId }: { contestId: string }) {
   const [tiebreakerValue, setTiebreakerValue] =
     useState("");
   const [entryFrozen, setEntryFrozen] = useState(false);
+  const [frozenRules, setFrozenRules] = useState<Record<string, unknown> | null>(null);
+  const [frozenSubjects, setFrozenSubjects] = useState<{ entryId: number; label: string }[]>([]);
+  const [selectedEntryId, setSelectedEntryId] = useState<number | null>(null);
   const [savedSelection, setSavedSelection] = useState(false);
   const [savingTiebreaker, setSavingTiebreaker] =
     useState(false);
@@ -172,10 +175,10 @@ function BracketEditor({ contestId }: { contestId: string }) {
     if (!deadline || new Date(deadline).getTime() <= clock) return;
     const remaining = new Date(deadline).getTime() - Date.now();
     if (remaining <= 0) {
-      const timer = window.setTimeout(() => setClock(Date.now()), 0);
+      const timer = window.setTimeout(() => { setClock(Date.now()); setReload((value) => value + 1); }, 0);
       return () => window.clearTimeout(timer);
     }
-    const timer = window.setTimeout(() => setClock(Date.now()), Math.min(remaining, 2_147_483_647));
+    const timer = window.setTimeout(() => { setClock(Date.now()); if (remaining <= 2_147_483_647) setReload((value) => value + 1); }, Math.min(remaining, 2_147_483_647));
     return () => window.clearTimeout(timer);
   }, [deadline, clock]);
 
@@ -226,11 +229,13 @@ function BracketEditor({ contestId }: { contestId: string }) {
                 string | null | undefined
               >;
               readOnly?: boolean;
+              rulesSnapshot?: Record<string, unknown>;
               name?: string | null;
             };
             entrants?: { id: string; kind: "account" | "managed"; displayName: string }[];
             selectedEntrantId?: string;
-            contestEntry?: { lockedAt: string | null } | null;
+            contestEntry?: { id?: number; lockedAt: string | null } | null;
+            subjects?: { entryId: number; label: string }[];
             bracketNames?: Record<number, string | null>;
           };
 
@@ -241,6 +246,10 @@ function BracketEditor({ contestId }: { contestId: string }) {
           );
         }
 
+        if (masterResponse.status === 403 && entryIdFromUrl && !cancelled) {
+          router.replace("/bracket-challenge/" + encodeURIComponent(contestId) + "/bracket", { scroll: false });
+          return;
+        }
         if (!masterResponse.ok) {
           throw new Error(
             masterResult.error ??
@@ -251,6 +260,9 @@ function BracketEditor({ contestId }: { contestId: string }) {
         if (!cancelled) {
           setData(result);
           setEntryFrozen(Boolean(masterResult.contestEntry?.lockedAt));
+          setFrozenRules(masterResult.masterBracket?.rulesSnapshot ?? null);
+          setFrozenSubjects(masterResult.subjects ?? []);
+          setSelectedEntryId(masterResult.contestEntry?.id ?? null);
           setPicks(
             masterResult.masterBracket
               ?.picks ?? {},
@@ -303,7 +315,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [contestId, entrantIdFromUrl, bracketNumber, entryIdFromUrl, reload]);
+  }, [contestId, entrantIdFromUrl, bracketNumber, entryIdFromUrl, reload, router]);
 
   useEffect(() => {
     if (!masterBracketId || !contestId) return;
@@ -339,6 +351,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
       searchParams.toString(),
     );
 
+    nextParams.delete("entryId");
     if (entrantId) {
       nextParams.set("entrantId", entrantId);
     } else {
@@ -444,7 +457,8 @@ function BracketEditor({ contestId }: { contestId: string }) {
       (["locked", "in_progress", "final"].includes(contest.status) ||
         (contest.lockAt && new Date(contest.lockAt).getTime() <= clock)),
   );
-  const viewingFrozenEntry = Boolean(entryIdFromUrl);
+  const viewingFrozenEntry = entryFrozen || Boolean(entryIdFromUrl);
+  const displayBracketName = contest?.maxBracketsPerEntrant === 1 && !bracketName ? "" : bracketDisplayLabel(loadedBracketNumber, bracketName);
   const savingSelection = Boolean(savingGameKey || savingTiebreaker);
   const editable = !loading && !viewingFrozenEntry && Boolean(masterBracketId) && contest?.status === "open" && !contestLocked;
   const canAddEntrant = contest?.managedEntrantsAllowed && !loading && !viewingFrozenEntry && !entryFrozen && !savingSelection &&
@@ -459,6 +473,11 @@ function BracketEditor({ contestId }: { contestId: string }) {
     entrants.find((entrant) => entrant.id === selectedEntrantId)?.displayName ??
     "Your bracket";
   const printingBlankBracket = printMode === "blank";
+  useEffect(() => {
+    if (!loading && contestLocked && selectedEntryId && String(selectedEntryId) !== entryIdFromUrl) {
+      router.replace(`/bracket-challenge/${encodeURIComponent(contestId)}/bracket?entryId=${selectedEntryId}`, { scroll: false });
+    }
+  }, [loading, contestLocked, selectedEntryId, entryIdFromUrl, contestId, router]);
 
   return (
     <main className="bracket-print-page min-h-screen bg-slate-950 px-3 py-5 pb-24 text-slate-100 sm:px-4 sm:py-6 sm:pb-6">
@@ -483,7 +502,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
         ) : competition &&
           contest ? (
           <>
-            <Link className="bracket-screen-only text-sm font-bold text-blue-300" href={`/bracket-challenge/${encodeURIComponent(contestId)}/live?${entryIdFromUrl ? new URLSearchParams({ entryId: entryIdFromUrl }) : new URLSearchParams({ entrantId: selectedEntrantId, bracket: String(loadedBracketNumber) })}`}>Live Scores · implications for this bracket →</Link>
+            <Link className="bracket-screen-only text-sm font-bold text-blue-300" href={`/bracket-challenge/${encodeURIComponent(contestId)}/live?${selectedEntryId && contestLocked ? new URLSearchParams({ entryId: String(selectedEntryId) }) : entryIdFromUrl ? new URLSearchParams({ entryId: entryIdFromUrl }) : new URLSearchParams({ entrantId: selectedEntrantId, bracket: String(loadedBracketNumber) })}`}>Live Scores · implications for this bracket →</Link>
             <section className="bracket-screen-only rounded-3xl border border-blue-500/30 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-5 shadow-xl sm:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -522,13 +541,17 @@ function BracketEditor({ contestId }: { contestId: string }) {
                       {completedPicks} of {games.length} picks {games.length > 0 && completedPicks === games.length ? "· Complete" : ""}
                     </h2>
                     <div className="mt-3 flex max-w-full flex-wrap items-center gap-2">
-                      {!viewingFrozenEntry && <select aria-label="Entrant" disabled={savingSelection} value={selectedEntrantId} onChange={(event) => { selectBracket(event.target.value, 1); }} className="max-w-full min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-100">
+                      {contestLocked && frozenSubjects.length > 0 && <select aria-label="Viewing bracket" value={selectedEntryId ?? ""} onChange={(event) => router.replace(`/bracket-challenge/${encodeURIComponent(contestId)}/bracket?entryId=${event.target.value}`, { scroll: false })} className="min-h-11 max-w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-slate-100">
+                        {selectedEntryId === null && <option value="">Choose a bracket</option>}
+                        {frozenSubjects.map((subject) => <option key={subject.entryId} value={subject.entryId}>{subject.label}</option>)}
+                      </select>}
+                      {!contestLocked && !viewingFrozenEntry && <select aria-label="Entrant" disabled={savingSelection} value={selectedEntrantId} onChange={(event) => { selectBracket(event.target.value, 1); }} className="max-w-full min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-100">
                         {entrants.map((entrant) => <option key={entrant.id} value={entrant.id}>{entrant.displayName}{entrant.kind === "managed" ? " (managed)" : ""}</option>)}
                       </select>}
                       <span className="inline-flex max-w-full min-w-0 items-center gap-1">
                         {!viewingFrozenEntry && contest.maxBracketsPerEntrant > 1 ? <select aria-label="Bracket number" disabled={savingSelection} value={bracketNumber} onChange={(event) => selectBracket(selectedEntrantId, Number(event.target.value))} className="max-w-[13rem] min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-bold text-slate-100">
                           {Array.from({ length: contest.maxBracketsPerEntrant }, (_, index) => index + 1).map((number) => <option key={number} value={number}>{bracketDisplayLabel(number, bracketNames[number])}</option>)}
-                        </select> : <span className="min-w-0 truncate text-xs font-bold text-slate-200">{bracketDisplayLabel(loadedBracketNumber, bracketName)}</span>}
+                        </select> : <span className="min-w-0 truncate text-xs font-bold text-slate-200">{displayBracketName}</span>}
                         {masterBracketId && canRename ? <EditNameButton label={bracketDisplayLabel(loadedBracketNumber, bracketName)} onClick={() => setNameDialog("rename")} /> : null}
                       </span>
                       {canAddEntrant ? <button type="button" onClick={() => setNameDialog("entrant")} className="rounded-lg border border-blue-400/50 px-2 py-1.5 text-xs font-black text-blue-200">Add entrant</button> : null}
@@ -547,7 +570,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
                           : "text-slate-400 hover:text-slate-200"
                       }`}
                     >
-                      Make Picks
+                      {contestLocked ? "Round View" : "Make Picks"}
                     </button>
                     <button
                       type="button"
@@ -599,9 +622,9 @@ function BracketEditor({ contestId }: { contestId: string }) {
                   <span role="status" className="text-xs font-bold text-slate-400">
                     {masterBracketId
                       ? (contestLocked || viewingFrozenEntry)
-                        ? `${bracketDisplayLabel(loadedBracketNumber, bracketName)} · Locked`
-                        : `${bracketDisplayLabel(loadedBracketNumber, bracketName)} · ${savingSelection ? "Saving…" : saveError ? "Save failed" : savedSelection ? "Changes saved" : completedPicks ? "Picks saved" : "Autosave ready"}`
-                      : `Preparing Bracket #${loadedBracketNumber}…`}
+                        ? [displayBracketName, "Locked"].filter(Boolean).join(" · ")
+                        : `${displayBracketName ? `${displayBracketName} · ` : ""}${savingSelection ? "Saving…" : saveError ? "Save failed" : savedSelection ? "Changes saved" : completedPicks ? "Picks saved" : "Autosave ready"}`
+                      : contestLocked ? "Choose a frozen bracket" : `Preparing Bracket #${loadedBracketNumber}…`}
                   </span>
 
                   {saveError ? (
@@ -623,8 +646,9 @@ function BracketEditor({ contestId }: { contestId: string }) {
                     }
                     onPick={handlePick}
                     championshipTiebreaker={{
-                      decidesRank: usesChampionshipTiebreaker(contest.rulesSnapshot),
+                      decidesRank: usesChampionshipTiebreaker(frozenRules ?? contest.rulesSnapshot),
                       value: tiebreakerValue,
+                      readOnly: contestLocked,
                       disabled: !editable || savingSelection,
                       saving: savingTiebreaker,
                       onChange: setTiebreakerValue,
@@ -639,7 +663,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
                         <p>111 Sports · Bracket Challenge</p>
                       </div>
                       <h1>{competition.name}</h1>
-                      <p>{printingBlankBracket ? "Blank Bracket" : `${viewedEntrantName} · ${bracketDisplayLabel(loadedBracketNumber, bracketName)}`}</p>
+                      <p>{printingBlankBracket ? "Blank Bracket" : [viewedEntrantName, displayBracketName].filter(Boolean).join(" · ")}</p>
                     </div>
                     <div className="bracket-screen-only flex flex-wrap justify-end gap-2 pb-3">
                       <button type="button" onClick={() => handlePrint("filled")} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-black text-slate-200 transition hover:border-blue-400 hover:text-white">
@@ -661,7 +685,7 @@ function BracketEditor({ contestId }: { contestId: string }) {
                       blankPrint={printingBlankBracket}
                     />
                     {!printingBlankBracket && insights ? <section className="bracket-screen-only mt-4 border-t border-slate-800 pt-3 text-sm text-slate-300">
-                      <h2 className="font-black text-white">Insights · {bracketDisplayLabel(loadedBracketNumber, bracketName)}</h2>
+                      <h2 className="font-black text-white">Insights{displayBracketName ? " · " + displayBracketName : ""}</h2>
                       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
                         {insights.identity.championPick ? <span>Champion pick: {insights.teamNames[insights.identity.championPick] ?? insights.identity.championPick}</span> : null}
                         <span>{insights.identity.selectedPicks} of {insights.identity.totalGames} picks made</span>

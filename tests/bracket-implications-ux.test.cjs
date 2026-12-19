@@ -27,14 +27,14 @@ function response({ own = true, results = {}, gameId = 'semi', pool = 'available
     poolState: pool, teamNames: { A: 'Alpha', B: 'Beta', C: 'Gamma' },
     analysis: deriveGameImplications({ topology, gameId, subject: current, results, rivals: pool === 'available' ? entries.slice(1) : null }) };
 }
-test('default is exactly one account-owned subject; multiple or managed-only entries require selection', () => {
+test('defaults to the primary owned bracket when selection is absent or invalid', () => {
   const own = subject(1, 'Mark', true), managed = subject(2, 'Nico'), other = subject(3, 'Josh');
   assert.equal(resolveImplicationSubject([own, managed, other], null, false), own);
-  assert.equal(resolveImplicationSubject([own, { ...own, entryId: 4, bracketNumber: 2 }], null, false), null);
+  assert.equal(resolveImplicationSubject([own, { ...own, entryId: 4, bracketNumber: 2 }], null, false), own);
   assert.equal(resolveImplicationSubject([managed], null, false), null);
   assert.equal(resolveImplicationSubject([own, other], { entryId: 3 }, true), other);
-  assert.equal(resolveImplicationSubject([own], { entryId: 99 }, true), null);
-  assert.equal(resolveImplicationSubject([own], null, true), null);
+  assert.equal(resolveImplicationSubject([own], { entryId: 99 }, true), own);
+  assert.equal(resolveImplicationSubject([own], null, true), own);
 });
 test('game/tab URLs survive reload; Back to games and switching games preserve selected identity', () => {
   const search = bracketLiveSearch('entryId=2&group=one', { gameId: 'semi', tab: 'implications' });
@@ -47,11 +47,12 @@ test('game/tab URLs survive reload; Back to games and switching games preserve s
   assert.equal(parseBracketLiveState(bracketLiveSearch(back, { gameId: 'final' })).gameId, 'final');
 });
 test('malformed bracket identities never trigger a different personal default; invalid tabs fall back to Summary', () => {
-  for (const search of ['entryId=', 'entryId=abc', 'entryId=2&entrantId=Josh', 'entrantId=Josh', 'bracket=2']) {
+  for (const search of ['entryId=', 'entryId=abc', 'entryId=2&entrantId=Josh', 'bracket=2']) {
     const state = parseBracketLiveState(search);
     assert.equal(state.selection, null);
     assert.equal(state.selectionRequested, true);
   }
+  assert.deepEqual(parseBracketLiveState('entrantId=Josh').selection, { entrantId: 'Josh', bracketNumber: 1 });
   assert.equal(parseBracketLiveState('gameId=&tab=bogus').gameId, '');
   assert.equal(parseBracketLiveState('gameId=semi&tab=bogus').tab, 'summary');
   const draft = { ...subject(4, 'Nico'), entryId: null, snapshotStatus: 'draft', bracketNumber: 2 };

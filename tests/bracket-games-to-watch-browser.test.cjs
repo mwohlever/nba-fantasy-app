@@ -56,8 +56,9 @@ test('Home and Live Scores share the watch selection, hide empty lists, and disc
         if (url.searchParams.get('watch') === '1') {
           const entrantId = url.searchParams.get('entrantId');
           const number = Number(url.searchParams.get('bracketNumber'));
-          const selected = subjects.find(row => row.entrantId === entrantId && row.bracketNumber === number) ?? subjects[0];
-          if (entrantId === 'managed') { recordManaged(); await managed; }
+          const entryId = Number(url.searchParams.get('entryId'));
+          const selected = subjects.find(row => entryId > 0 ? row.entryId === entryId : row.entrantId === entrantId && row.bracketNumber === number) ?? subjects[0];
+          if (selected.entrantId === 'managed') { recordManaged(); await managed; }
           body = { contestId: 'fixture-watch', groupId: context.group.id, subject: selected, subjects, readiness: 'available', poolState: 'available', games: empty ? [] : schedule(selected) };
         }
         await route.fulfill({ json: body }).catch(() => {});

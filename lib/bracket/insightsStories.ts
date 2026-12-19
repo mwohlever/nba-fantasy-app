@@ -1,4 +1,5 @@
 import type { ImplicationEntry } from "./gameImplications";
+import { usesChampionshipTiebreaker } from "./ranking";
 import { pointLabel } from "./implicationCopy";
 import type { deriveBracketConsensus } from "./insights";
 import type { BracketGame, BracketScore } from "./types";
@@ -126,10 +127,23 @@ export function tournamentPickStories(input: {
       const opposed = firstRound.filter((game) => left.picks[game.id] && right.picks[game.id] && left.picks[game.id] !== right.picks[game.id]);
       const pair = names([label(left.id), label(right.id)]);
       if (compared.length >= 6 && same.length / compared.length >= 0.8) {
+        const differences = ordered.filter((game) => left.picks[game.id] !== right.picks[game.id]);
+        const sameRules = ordered.every((game) => left.rules[game.roundKey] === right.rules[game.roundKey]);
+        const detail = differences.map((game) => {
+          const a = left.picks[game.id], b = right.picks[game.id];
+          const leftScore = scoreById.get(left.id)?.breakdown.find((row) => row.gameId === game.id);
+          const rightScore = scoreById.get(right.id)?.breakdown.find((row) => row.gameId === game.id);
+          const settled = leftScore?.status === "correct" || rightScore?.status === "correct";
+          return `${label(left.id)} picked ${a ? team(a) : "no winner"} and ${label(right.id)} picked ${b ? team(b) : "no winner"}${settled ? `; ${label(leftScore?.status === "correct" ? left.id : right.id)} earned ${pointLabel(leftScore?.status === "correct" ? left.rules[game.roundKey] : right.rules[game.roundKey])}` : ""}.`;
+        }).join(" ");
+        const tied = sameRules && differences.length === 0 && usesChampionshipTiebreaker(left.rulesSnapshot) && usesChampionshipTiebreaker(right.rulesSnapshot);
+        const consequence = tied ? `Their points will always match. Championship predictions: ${left.frozenPrediction ?? "none"} and ${right.frozenPrediction ?? "none"}.`
+          : sameRules && differences.length === 1 ? "Every other pick earns the same points, so this is the only game that can separate them on points." : "";
+
         stories.push({
           key: `similar-${left.id}-${right.id}`, priority: same.length / compared.length >= 0.9 ? 73 : 53,
           headline: `${pair} built ${same.length === ordered.length ? "the same bracket" : "almost the same bracket"}`,
-          detail: `They agreed on ${same.length} of the ${compared.length} games both picked${final && left.picks[final.id] && right.picks[final.id] && left.picks[final.id] !== right.picks[final.id] ? ", but picked different champions" : ""}.`,
+          detail: `They agreed on ${same.length} of the ${compared.length} games both picked${left.picks[final.id] && right.picks[final.id] && left.picks[final.id] !== right.picks[final.id] ? ", but picked different champions" : ""}. ${detail} ${consequence}`.trim(),
           overlap: ["similar-pair"],
         });
       }

@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import AppNav from "@/components/AppNav";
 import BracketInsightsView from "@/components/bracket/BracketInsightsView";
 import { useGroupContext } from "@/components/providers/GroupProvider";
+import { bracketLiveSearch } from "@/lib/bracket/liveState";
 import { watchGameHref } from "@/lib/bracket/gamesToWatch";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { InsightsPerspective, InsightsResponse } from "@/lib/bracket/insightsOverview";
@@ -52,9 +53,19 @@ function ContestInsights({ contestId, groupId }: { contestId: string; groupId: s
         const response = await fetch(`/api/bracket-challenge/contests/${encodeURIComponent(contestId)}/implications?${requestKey}`,
           { cache: "no-store", signal: controller.signal });
         const result = await response.json() as InsightsResponse & { error?: string };
+        if (response.status === 404 && perspective === "participant" && (params.has("entryId") || params.has("entrantId"))) {
+          if (!controller.signal.aborted) router.replace(`/bracket-challenge/${encodeURIComponent(contestId)}/insights?${bracketLiveSearch(params.toString(), { subject: null })}`, { scroll: false });
+          return;
+        }
         if (!response.ok) throw new Error(result.error ?? "Unable to load Insights.");
         if (result.contestId !== contestId || result.groupId !== groupId) throw new Error("Switch to the Group that owns this contest.");
-        if (!controller.signal.aborted) setLoaded({ key: requestKey, result });
+        if (!controller.signal.aborted) {
+          setLoaded({ key: requestKey, result });
+          if (perspective === "participant" && result.subject) {
+            const canonical = bracketLiveSearch(params.toString(), { subject: result.subject });
+            if (canonical !== params.toString()) router.replace(`/bracket-challenge/${encodeURIComponent(contestId)}/insights?${canonical}`, { scroll: false });
+          }
+        }
         if (result.poolState === "freezing" || result.participant?.guide.some((game) => game.status === "in_progress")) delay = 15_000;
       } catch (reason) {
         if (!controller.signal.aborted) setLoaded({ key: requestKey, error: reason instanceof Error ? reason.message : "Unable to load Insights." });
@@ -71,7 +82,7 @@ function ContestInsights({ contestId, groupId }: { contestId: string; groupId: s
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [contestId, groupId, requestKey, retry]);
+  }, [contestId, groupId, requestKey, retry, params, perspective, router]);
 
   function navigate(view: InsightsPerspective, subject?: ImplicationSubject | null) {
     const next = new URLSearchParams(params.toString());

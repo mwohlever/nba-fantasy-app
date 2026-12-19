@@ -42,6 +42,7 @@ type Props = {
     decidesRank?: boolean;
     value: string;
     disabled: boolean;
+    readOnly?: boolean;
     saving: boolean;
     onChange: (value: string) => void;
     onSave: () => void;
@@ -434,7 +435,7 @@ export default function BracketMakePicks({
 
               {game.roundKey === "championship" ? (
                 <div data-round-swipe-ignore className="border-t border-slate-700/80 bg-slate-950/40 px-3 py-3">
-                  <label className="block">
+                  {championshipTiebreaker.readOnly ? <div><p className="text-xs font-black uppercase tracking-[0.14em] text-blue-300">Championship tiebreaker</p><p className="mt-1 text-lg font-bold">{championshipTiebreaker.value === "" ? "No prediction" : `${championshipTiebreaker.value} points`}</p></div> : <label className="block">
                     <span className="text-xs font-black uppercase tracking-[0.14em] text-blue-300">{championshipTiebreaker.decidesRank ? "Championship tiebreaker" : "Championship total points"} (optional)</span>
                     <span className="mt-1 block text-xs text-slate-400">Predict the combined final points scored by both teams.{championshipTiebreaker.decidesRank && " If brackets finish with equal points, the closest prediction wins."}</span>
                     <div className="mt-2 flex items-center gap-2">
@@ -443,7 +444,7 @@ export default function BracketMakePicks({
                         {championshipTiebreaker.saving ? "Saving…" : "Save"}
                       </button>
                     </div>
-                  </label>
+                  </label>}
                 </div>
               ) : null}
             </article>

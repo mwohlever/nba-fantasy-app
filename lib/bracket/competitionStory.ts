@@ -56,6 +56,16 @@ export function competitionStory(data: ImplicationsResponse) {
       : `${name(rival.entryId)} would clinch first with a win by ${team(outcome.teamId)}.`;
     else if (rivalShare) cards[outcome.teamId] = `${name(rivalShare.entryId)} would secure at least a share of first on points.`;
     if (!headline && row.newlyClinchedOutright) headline = `${subjectName} can clinch first in this game.`;
+    const eliminated = outcome.entries.filter((entry) => entry.newlyEliminated);
+    if (eliminated.length && !row.newlyClinchedOutright && !row.newlyClinchedShareOnPoints && !row.requiresThisWinner) {
+      const target = row.newlyEliminated ? row : eliminated.find((entry) => entry.entryId !== subject.entryId);
+      if (target && target.guaranteedAhead?.length) {
+        const targetName = target.entryId === subject.entryId && own ? "you" : name(target.entryId);
+        cards[outcome.teamId] = `${team(outcome.teamId)} winning would eliminate ${targetName}: ${name(target.guaranteedAhead[0])} would finish ahead in every remaining outcome.`;
+      } else if (target && target.minimumPointsBehindFirst > 0) {
+        cards[outcome.teamId] = `${team(outcome.teamId)} winning would eliminate ${name(target.entryId)}: even the best remaining finish would be ${target.minimumPointsBehindFirst} points behind first.`;
+      }
+    }
     if (!cards[outcome.teamId]) {
       const currentMatchups = scenarios.current.headToHead;
       const changedRival = outcome.headToHead.find((row) => {

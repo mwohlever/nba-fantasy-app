@@ -70,8 +70,8 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
   }, [contestId, gameId, retry, refreshKey, source, providerStatus, acceptSubjects]);
 
   useEffect(() => {
-    if (!selectionRequested && selected) onSelectionChange(selected, true);
-  }, [selectionRequested, selected, onSelectionChange]);
+    if (selected && (!selectionRequested || !selection || (selection.entryId !== undefined ? selection.entryId !== selected.entryId : selection.entrantId !== selected.entrantId || selection.bracketNumber !== selected.bracketNumber))) onSelectionChange(selected, true);
+  }, [selectionRequested, selection, selected, onSelectionChange]);
 
   useEffect(() => {
     if (!query || !gameId) return;

@@ -28,11 +28,16 @@ type WatchInput = {
   response: ImplicationsResponse;
   matchup: BracketGameCenterMatchup;
   provider: LiveScoreGame | null;
+  roundOrder?: number;
 };
 
 /** Orders editorial reasons, not odds. Exact standings enhance the same pick-based story inputs. */
 export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
-  return inputs.flatMap<WatchGame & { priority: number; ownStakes: number; order: number }>(({ response, matchup, provider }, order) => {
+  const active = inputs.filter(({ response }) => response.game?.officialStatus !== "final" && !response.game?.officialWinner);
+  const round = Math.min(...active.map(({ roundOrder }) => roundOrder ?? 0));
+  const current = active.filter(({ roundOrder }) => (roundOrder ?? 0) === round);
+  const earliest = Math.min(...current.map(({ matchup }) => Date.parse(matchup.scheduledAt ?? "")).filter(Number.isFinite));
+  return current.filter(({ matchup, provider }) => provider?.status === "in" || provider?.status === "post" || !matchup.scheduledAt || Date.parse(matchup.scheduledAt) <= earliest + 48 * 60 * 60 * 1000).flatMap<WatchGame & { priority: number; ownStakes: number; order: number }>(({ response, matchup, provider }, order) => {
     const { game, subject, analysis } = response;
     if (!game || !subject || !analysis || game.officialWinner || game.officialStatus === "final" || subject.snapshotStatus === "pending") return [];
     const { a, b } = matchup.participants;
@@ -89,7 +94,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
       priority = 80;
       headline = exact.headline ?? "First place could change hands here.";
       explanation = (story.highlightedTeamId && exact.cards[story.highlightedTeamId]) ||
-        Object.values(exact.cards).find((line) => line !== headline) || "This game can end a rival’s path to first or secure it.";
+        Object.values(exact.cards).find((line) => line !== headline) || "";
     } else if (groupAvailable && (analysis.otherEntries ?? 0) > 0 && picked?.selectedCount === 1 && immediate > 0 &&
       a.team.seed && b.team.seed && (picked.teamId === a.team.providerTeamId ? a.team.seed > b.team.seed : b.team.seed > a.team.seed)) {
       priority = 75;
@@ -142,7 +147,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     }));
     return [{ gameId: game.gameId, participants, scheduledAt: matchup.scheduledAt, status, headline, explanation,
       priority, ownStakes, order }];
-  }).sort((a, b) => b.priority - a.priority || (b.status === "live" ? 1 : 0) - (a.status === "live" ? 1 : 0) ||
+  }).sort((a, b) => (b.status === "live" ? 1 : 0) - (a.status === "live" ? 1 : 0) || b.priority - a.priority ||
     b.ownStakes - a.ownStakes || (a.scheduledAt ?? "9999").localeCompare(b.scheduledAt ?? "9999") || a.order - b.order)
     .slice(0, 3)
     .map(({ gameId, participants, scheduledAt, status, headline, explanation }) => ({ gameId, participants, scheduledAt, status, headline, explanation }));

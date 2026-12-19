@@ -113,10 +113,15 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
               {story.detail && <p className={muted}>{story.detail}</p>}
               {story.gameId && <GameLink gameId={story.gameId} href={href} onGame={onGame}>Game implications →</GameLink>}
             </li>)}</ul></div>}
-          {!competition.final && (competition.clinched.length > 0 || competition.eliminated > 0 || competition.paths.length > 0) && <div className={panel}><h2 className="text-lg font-black">The race for first</h2>
+          {!competition.final && (competition.hasResults || competition.clinched.length > 0 || competition.eliminated > 0 || competition.paths.length > 0 || competition.race?.some((row) => row.necessary.length)) && <div className={panel}><h2 className="text-lg font-black">The race for first</h2>
             {(competition.clinched.length > 0 || competition.eliminated > 0) && <p className={muted}>{competition.clinched.length ? `${competition.clinched.join(", ")} secured first place.`
               : competition.eliminated ? `${competition.contenders} still in contention · ${competition.eliminated} out of the race for first`
                 : ""}</p>}
+            {competition.race?.length > 0 && <ul className="mt-3 space-y-2 text-sm">{competition.race.map((row) => <li key={row.label}>
+              <span className="font-semibold">{row.label}</span> · {row.outlook}
+              {row.reason && <p className={muted}>{row.reason}</p>}
+              {!row.eliminated && row.necessary.length > 0 && <p className={muted}>Needs {row.necessary.join(" and ")} to win to stay in contention.</p>}
+            </li>)}</ul>}
             {competition.paths.length > 0 && <ul className="mt-2 space-y-2 text-sm text-slate-300">{competition.paths.map((path) => <li key={path.label}>
               One path to first on points for {path.label}: {path.winners.join(" → ")}.
             </li>)}</ul>}

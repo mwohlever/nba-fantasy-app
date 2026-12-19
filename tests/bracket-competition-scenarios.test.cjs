@@ -204,3 +204,33 @@ test('Insights combines contrarian patterns, keeps favorite picks distinct, and 
   assert.deepEqual(overview('quiet', 'participant').participant.guide, []);
   assert.ok(overview('exact-tiebreak', 'competition').competition.stories.some(story => /championship score could decide first/.test(story.headline)));
 });
+
+test('Games to Watch stays in the earliest unfinished round, even when a later matchup is resolved', () => {
+  const fixture = sim.loadSimulationPreset('standard');
+  let state = fixture.state;
+  const first = topology.games.filter(game => game.roundKey === 'first_round');
+  const winner = resolveBracketGame(topology, first[0].id, state.results).teamIds[0];
+  state = sim.transitionSimulation(state, first[0].id, 'official_final', winner);
+  const recommendations = sim.simulationWatch(state, fixture.entryId, false).games;
+  assert.ok(recommendations.every(game => game.gameId.startsWith('r1-')));
+  for (const game of first.slice(1)) {
+    state = sim.transitionSimulation(state, game.id, 'official_final', resolveBracketGame(topology, game.id, state.results).teamIds[0]);
+  }
+  assert.ok(sim.simulationWatch(state, fixture.entryId, false).games.every(game => game.gameId.startsWith('qf-')));
+});
+
+test('elimination evidence identifies a guaranteed higher scoring rival across all legal paths', () => {
+  const fixture = sim.loadSimulationPreset('standard');
+  const entry = sim.simulationEntriesFor(fixture.state)[0];
+  const game = topology.games[0];
+  const [a, b] = resolveBracketGame(topology, game.id, {}).teamIds;
+  const entries = [
+    { ...entry, id: 1, picks: { [game.id]: a } },
+    { ...entry, id: 2, picks: { [game.id]: b } },
+  ];
+  const summary = exact(entries, { [game.id]: a }, game.id).current;
+  const eliminated = summary.entries.find(row => row.entryId === 2);
+  assert.equal(eliminated.eliminated, true);
+  assert.deepEqual(eliminated.guaranteedAhead, [1]);
+  assert.equal(eliminated.minimumPointsBehindFirst, entry.rules[game.roundKey]);
+});
