@@ -145,6 +145,7 @@ function BracketChallengeLivePage() {
           key={`${contestId}:${state.gameId ?? state.devEventId}`} contestId={contestId} game={selectedGame}
           gameId={tournamentGame?.gameKey} developmentHarness={developmentHarness}
           matchup={tournamentGame} onRefresh={() => { void load(); }}
+          officialVersion={JSON.stringify(data.games.map((game) => [game.gameKey, game.officialStatus, game.officialScore, game.scoringPending, game.participants.a.team?.providerTeamId, game.participants.b.team?.providerTeamId]))}
           gameLabel={tournamentGame ? `${rounds.find((round) => round.key === tournamentGame.roundKey)?.label ?? "CFP"} · Game ${tournamentGame.gameOrder}` : undefined}
           tab={state.tab} onTabChange={(tab) => navigate({ tab })} selection={state.selection}
           selectionRequested={state.selectionRequested} onSelectionChange={selectSubject} onBack={backToGames}

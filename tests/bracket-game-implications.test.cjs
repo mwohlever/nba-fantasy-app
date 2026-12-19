@@ -125,10 +125,20 @@ const admin = { from(table) {
 } };
 Module._load = function(request, parent, isMain) {
   if (request === 'server-only') return {};
+  if (request === 'next/cache') return { unstable_cache: (fn) => {
+    const cache = new Map();
+    return (...args) => {
+      if (!probabilityProviderFixture) return Promise.resolve({ status: 'unavailable', reason: 'not_configured' });
+      const key = JSON.stringify(args);
+      if (!cache.has(key)) cache.set(key, fn(...args));
+      return cache.get(key);
+    };
+  } };
   if (request === '@/lib/supabaseAdmin') return { supabaseAdmin: admin };
   if (request === '@/lib/bracket/access') return { getBracketChallengeAccess: async () => enabled ? ({ context: { group: { id: activeLeague === 'league1' ? 'group1' : 'group2', name: 'Group', slug: 'group' }, canAdministerGroup: false }, league: { id: activeLeague, name: 'CFP', slug: 'cfp' } }) : null };
   return load.call(this, request, parent, isMain);
 };
+let probabilityProviderFixture = false;
 const { getBracketGameImplications } = require('../lib/bracket/gameImplications.server.ts');
 require('../lib/bracket/liveScores.server.ts');
 Module._load = load;
@@ -497,4 +507,69 @@ test('Insights exposes only authorized drafts before lock and waits for complete
   assert.equal(waiting.overview, undefined);
   activeLeague = 'league2';
   assert.equal(await getBracketGameImplications(user, 'contest1', { overview: 'competition' }), null);
+});
+
+test("Chance to Win uses one authorized frozen cohort across Insights and Game Center, without fetching before lock", async () => {
+  const originalFetch = global.fetch, originalKey = process.env.CFBD_API_KEY;
+  let providerCalls = 0;
+  probabilityProviderFixture = true;
+  process.env.CFBD_API_KEY = 'isolated-fixture-key';
+  global.fetch = async (url, options) => {
+    providerCalls++;
+    assert.equal(options.headers.Authorization, 'Bearer isolated-fixture-key');
+    const endpoint = new URL(url).pathname;
+    const directory = [1, 2, 3, 4].map((id) => ({ id, school: String.fromCharCode(64 + id) }));
+    const data = endpoint === '/teams/fbs' ? directory : endpoint === '/ratings/elo' ?
+      directory.map((row) => ({ team: row.school, elo: 1800 - row.id * 40 })) :
+      [{ id: 1, completed: true, homeId: 1, awayId: 2, homePoints: 34, awayPoints: 17, homeClassification: 'fbs', awayClassification: 'fbs', startDate: '2025-11-01' },
+        { id: 2, completed: true, homeId: 3, awayId: 4, homePoints: 31, awayPoints: 24, homeClassification: 'fbs', awayClassification: 'fbs', startDate: '2025-11-01' }];
+    return { ok: true, json: async () => data };
+  };
+  try {
+    setup(false);
+    await getBracketGameImplications(user, 'contest1', { overview: 'competition' });
+    assert.equal(providerCalls, 0);
+    setup();
+    tables.bracket_entries[2].picks_snapshot = null;
+    await getBracketGameImplications(user, 'contest1', { overview: 'competition' });
+    assert.equal(providerCalls, 0);
+    setup();
+    tables.bracket_competitions[0].season = 2026;
+    tables.bracket_competition_teams = [1,2,3,4].map(id => ({ competition_id: 1, provider_team_id: String(id), display_name: String.fromCharCode(64+id), seed: id }));
+    for (const game of tables.bracket_games) {
+      game.round_key = game.round_key === 'title' ? 'championship' : 'semifinal';
+      for (const field of ['source_a_team_id','source_b_team_id']) if (game[field]) game[field] = String(game[field].charCodeAt(0)-64);
+    }
+    for (const row of tables.bracket_entries) {
+      row.picks_snapshot = Object.fromEntries(Object.entries(row.picks_snapshot).map(([game, id]) => [game, String(id.charCodeAt(0)-64)]));
+      const prior = row.rules_snapshot.scoring.roundPoints;
+      row.rules_snapshot = { scoring: { roundPoints: { semifinal: prior.semi, championship: prior.title } }, tiebreaker: 'closest_championship_total' };
+      row.tiebreaker_value = [45, 55, 65][row.id - 1];
+    }
+    const competition = await getBracketGameImplications(user, 'contest1', { overview: 'competition' });
+    const participant = await getBracketGameImplications(user, 'contest1', { overview: 'participant', entryId: 2 });
+    const game = await getBracketGameImplications(user, 'contest1', { entryId: 2, gameId: 'left' });
+    assert.equal(competition.probability.forecast.status, 'available');
+    assert.equal(competition.probability.defaultEntryId, 2);
+    assert.deepEqual(competition.probability.forecast.entries, participant.probability.forecast.entries);
+    assert.deepEqual(competition.probability.forecast.entries, game.probability.forecast.entries);
+    assert.equal(competition.probability.forecast.observedAt, game.probability.forecast.observedAt);
+    assert.equal(providerCalls, 3);
+    assert.equal(game.probability.forecast.conditional.length, 1);
+    assert.equal(game.probability.participants.length, 3);
+    assert.ok(!JSON.stringify(game.probability).includes('isolated-fixture-key'));
+    Object.assign(tables.bracket_games[0], { status: 'final', winner_team_id: '1' });
+    const official = await getBracketGameImplications(user, 'contest1', { entryId: 2, gameId: 'left' });
+    assert.equal(official.probability.forecast.conditional.length, 0);
+    assert.equal(official.probability.forecast.paths, 4);
+    activeLeague = 'league2';
+    const calls = providerCalls;
+    assert.equal(await getBracketGameImplications(user, 'contest1', { overview: 'competition' }), null);
+    assert.equal(providerCalls, calls);
+  } finally {
+    global.fetch = originalFetch;
+    probabilityProviderFixture = false;
+    if (originalKey === undefined) delete process.env.CFBD_API_KEY;
+    else process.env.CFBD_API_KEY = originalKey;
+  }
 });

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import ExpandableExplanation from "./ExpandableExplanation";
+import ChanceToWin from "./ChanceToWin";
+import { probabilityPercent, unavailableProbabilityMessage } from "@/lib/bracket/probabilityPresentation";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { InsightsPerspective, InsightsResponse } from "@/lib/bracket/insightsOverview";
 import { bracketRoundLabel } from "@/lib/bracket/contestDefaults";
@@ -46,6 +48,8 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
 }) {
   const participant = data?.participant;
   const competition = data?.competition;
+  const probability = data?.contestLock.locked && data.poolState === "available" ? data.probability : undefined;
+  const participantChance = probability?.forecast.status === "available" ? probability.forecast.entries.find((entry) => entry.entryId === data?.subject?.entryId) : undefined;
   const sections = [
     { label: "Your brackets", rows: data?.subjects.filter((subject) => subject.isAccountOwner) ?? [] },
     { label: "Managed brackets", rows: data?.subjects.filter((subject) => !subject.isAccountOwner && subject.isManagedByViewer) ?? [] },
@@ -87,7 +91,10 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             <div><dt className="text-slate-400">Points earned</dt><dd className="font-bold tabular-nums">{participant.pointsEarned}</dd></div>
             <div><dt className="text-slate-400">Maximum possible now</dt><dd className="font-bold tabular-nums">{participant.maximumPossible}</dd></div>
             <div><dt className="text-slate-400">Points still available</dt><dd className="font-bold tabular-nums">{participant.remaining}</dd></div>
+            {participantChance && <div><dt className="text-slate-400">{probability?.forecast.status === "available" && probability.forecast.modelVersion === null ? "1st place" : "Estimated chance of 1st"}</dt><dd className="text-lg font-black tabular-nums text-sky-200">{probabilityPercent(participantChance.firstOrShared)}</dd>
+              {participantChance.shared > 0 && <dd className="text-xs text-slate-300">{probabilityPercent(participantChance.outright)} outright · {probabilityPercent(participantChance.shared)} shared</dd>}</div>}
           </dl>
+          {probability?.forecast.status === "unavailable" && <p className="mt-2 text-xs text-slate-400">{unavailableProbabilityMessage(probability.forecast.reason)}</p>}
           {participant.outlook && <div className="mt-3 border-t border-slate-700">
             <ExpandableExplanation key={data.subject ? insightSubjectKey(data.subject) : "outlook"} summary={<span className="font-semibold text-sky-200">{participant.outlook}</span>} detailClassName="text-slate-300">
               {participant.outlook === "Out of first-place contention" && participant.outlookReason ? <p>{participant.outlookReason}</p> : null}
@@ -128,6 +135,7 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
           {competition.final ? <div className={panel}><h2 className="text-lg font-black">{competition.final.awaitingScore ? "First on bracket points"
             : competition.final.leaders.length === 1 ? "Group winner" : "Shared first place"}</h2>
             <p className={muted}>{competition.final.leaders.join(", ")} · {pointLabel(competition.final.points)}{competition.final.awaitingScore ? " · Awaiting the official championship score" : ""}</p></div> : null}
+          {probability && <ChanceToWin key={data.contestId} probability={probability} competition={competition} />}
           {competition.stories.length > 0 && <div className={panel}><h2 className="text-lg font-black">Around the Group</h2>
             <ul className="mt-2 divide-y divide-slate-700">{competition.stories.map((story) => <li key={story.key} className="py-3">
               {story.detail && story.detail.length > 140 ? <ExpandableExplanation summary={<span role="heading" aria-level={3} className="font-semibold">{story.headline}</span>} detailClassName="text-slate-300">

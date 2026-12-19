@@ -269,4 +269,4 @@ export function buildInsightsOverview({ context, perspective, topology, results,
 }
 
 export type InsightsOverview = ReturnType<typeof buildInsightsOverview>;
-export type InsightsResponse = Pick<ImplicationsResponse, "contestId" | "groupId" | "subjects" | "subject" | "poolState" | "readiness" | "contestLock"> & InsightsOverview;
+export type InsightsResponse = Pick<ImplicationsResponse, "contestId" | "groupId" | "subjects" | "subject" | "poolState" | "readiness" | "contestLock" | "probability"> & InsightsOverview;

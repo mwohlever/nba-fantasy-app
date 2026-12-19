@@ -127,6 +127,11 @@ test("contest Insights has five mobile tabs and keeps selected bracket in Game C
           poolState: "available", readiness: "available", contestLock: { locked: true },
           participant: competition ? null : { guide: [{ gameId: "r1-1", teams: ["A", "B"], round: "first_round", status: "scheduled", original: "A", originalInMatchup: true, interests: [] }], finalists: [] },
           competition: competition ? { total: 2, stories: [], champions: [{ team: "Georgia", count: 2 }], paths: [], clinched: [] } : null,
+          probability: { defaultEntryId: 1, resultsVersion: "fixture", teamNames: {}, participants: [{ entryId: 1, label: "Alex" }, { entryId: 2, label: "Nico" }],
+            forecast: { status: "available", paths: 2, modelVersion: "fixture", observedAt: "2026-12-19T01:00:00Z", conditional: [], entries: [
+              { entryId: 1, outright: 0.3, shared: 0.2, firstOrShared: 0.5, expectedShare: 0.4 },
+              { entryId: 2, outright: 0.5, shared: 0.2, firstOrShared: 0.7, expectedShare: 0.6 },
+            ] } },
         };
       }
       return route.fulfill({ json }).catch(() => {});
@@ -150,6 +155,17 @@ test("contest Insights has five mobile tabs and keeps selected bracket in Game C
     assert.deepEqual(await nav.locator(".app-mobile-nav-label").evaluateAll((rows) => rows.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent)), []);
     await panel.getByRole("button", { name: "Competition", exact: true }).click();
     await panel.getByRole("heading", { name: "Championship picks" }).waitFor();
+    const chance = panel.getByRole("region", { name: "Chance to Win" });
+    await chance.waitFor();
+    assert.match(await chance.locator("[aria-live]").innerText(), /Alex/);
+    await chance.getByRole("list", { name: "Chance to Win participants" }).locator("summary").filter({ hasText: "Nico" }).click();
+    assert.match(await chance.locator("[aria-live]").innerText(), /Nico/);
+    assert.equal(await nav.getByRole("link").count(), 5);
+    assert.deepEqual(await nav.evaluate((element) => {
+      const { top, bottom, height } = element.getBoundingClientRect();
+      return { height, visibleHeight: Math.min(bottom, window.visualViewport.offsetTop + window.visualViewport.height) - top };
+    }), { height: 89, visibleHeight: 71 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await panel.getByRole("button", { name: "By Participant", exact: true }).click();
     assert.equal(await panel.getByLabel("Viewing bracket").inputValue(), "entry:2");
   } finally {

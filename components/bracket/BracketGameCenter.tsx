@@ -12,7 +12,7 @@ import type { BracketGameCenterTab } from "@/lib/bracket/liveState";
 import { refreshedBracketProvider } from "@/lib/bracket/providerContext";
 
 export default function BracketGameCenter({ contestId, game, gameId, gameLabel = "CFP game", selection, selectionRequested, onSelectionChange,
-  tab, onTabChange, developmentHarness = false, onBack, matchup, onRefresh, isolatedSource,
+  tab, onTabChange, developmentHarness = false, onBack, matchup, onRefresh, isolatedSource, officialVersion,
 }: {
   contestId: string; game: LiveScoreGame | null; gameId?: string;
   gameLabel?: string;
@@ -21,12 +21,13 @@ export default function BracketGameCenter({ contestId, game, gameId, gameLabel =
   tab: BracketGameCenterTab; onTabChange: (tab: BracketGameCenterTab) => void;
   developmentHarness?: boolean; onBack: () => void;
   matchup?: BracketGameCenterMatchup;
+  officialVersion?: string;
   onRefresh?: () => void;
   isolatedSource?: { implications: ImplicationsDataSource; detail: FootballGameDetail | null };
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = () => { setRefreshKey((value) => value + 1); onRefresh?.(); };
-  const implications = (provider: LiveScoreGame | null) => <BracketGameImplications contestId={contestId} gameId={gameId} selection={selection} selectionRequested={selectionRequested} onSelectionChange={onSelectionChange} game={provider} refreshKey={refreshKey} source={isolatedSource?.implications} />;
+  const implications = (provider: LiveScoreGame | null) => <BracketGameImplications contestId={contestId} gameId={gameId} selection={selection} selectionRequested={selectionRequested} onSelectionChange={onSelectionChange} game={provider} refreshKey={refreshKey} source={isolatedSource?.implications} officialVersion={officialVersion} officialFinal={matchup?.officialStatus === "final"} />;
   const externalRequest = !game || isolatedSource ? { data: isolatedSource?.detail ?? null, loading: false, refreshing: false, error: "", refresh: () => undefined } : undefined;
   return <section className="rounded-xl bg-white text-slate-950" aria-label="CFP Game Center">
     {developmentHarness ? <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">Development ESPN event · not a CFP tournament game</p> : null}

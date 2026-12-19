@@ -14,6 +14,8 @@ import { rankGamesToWatch, type WatchGame } from "./gamesToWatch";
 import { resolveBracketGame, validateBracketPicks } from "./topology";
 import { buildInsightsOverview, type InsightsOverview, type InsightsPerspective } from "./insightsOverview";
 import type { BracketPicks } from "./types";
+import { contestProbabilityPresentation, type ContestProbability } from "./probabilityPresentation";
+import { getContestProbability } from "./contestProbability.server";
 
 export type ImplicationSubject = {
   contestId: string; competitionId: number; entryId: number | null; masterBracketId: string;
@@ -30,6 +32,7 @@ export type ImplicationsResponse = {
   watchGames?: WatchGame[];
   overview?: InsightsOverview;
   competitionScenarios?: CompetitionScenarios | null;
+  probability?: ContestProbability;
   analysis: GameImplications | null; teamNames: Record<string, string>;
   freshness: { readAt: string; topologyVersion: number; resultsVersion: string };
 };
@@ -154,6 +157,11 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
       rulesSnapshot: row.rules_snapshot, frozenPrediction: row.tiebreaker_value,
     };
   }) : null;
+  if (locked && frozenEntries && (request.overview || game) && !request.watch) {
+    const conditionalIds = game ? [game.gameKey] : request.overview === "competition" ? topology.games.map((node) => node.id) : [];
+    const forecast = await getContestProbability(detail, topology, results, frozenEntries, officialTotal, conditionalIds);
+    result.probability = contestProbabilityPresentation(forecast, allSubjects, result.freshness.resultsVersion, result.teamNames);
+  }
   const overview = (selectedEntry: Parameters<typeof buildInsightsOverview>[0]["selected"]) => buildInsightsOverview({
     context: result, perspective: request.overview!, topology, results, selected: selectedEntry, frozen: frozenEntries, officialTotal,
     games: detail.games.map((row) => ({ gameId: row.gameKey, status: row.status, scheduledAt: row.scheduledAt })),

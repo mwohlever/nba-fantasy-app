@@ -8,6 +8,7 @@ import { parseBracketLiveState, resolveImplicationSubject, selectionForSubject }
 import ExpandableExplanation from "./ExpandableExplanation";
 import { competitionStory } from "@/lib/bracket/competitionStory";
 import { gameImplicationsNarrative } from "@/lib/bracket/implicationsNarrative";
+import { probabilityChange, probabilityPercent, unavailableProbabilityMessage } from "@/lib/bracket/probabilityPresentation";
 
 export type ImplicationsDataSource = {
   version: string;
@@ -15,11 +16,12 @@ export type ImplicationsDataSource = {
   analyze: (selection: ImplicationSelection, gameId: string, signal: AbortSignal) => Promise<ImplicationsResponse>;
 };
 
-export default function BracketGameImplications({ contestId, gameId, selection, selectionRequested = Boolean(selection), onSelectionChange, game, refreshKey = 0, source }: {
+export default function BracketGameImplications({ contestId, gameId, selection, selectionRequested = Boolean(selection), onSelectionChange, game, refreshKey = 0, source, officialVersion, officialFinal }: {
   contestId: string; gameId?: string; selection: ImplicationSelection | null; selectionRequested?: boolean;
   onSelectionChange: (subject: ImplicationSubject | null, replace?: boolean) => void; game: LiveScoreGame | null;
   refreshKey?: number;
   source?: ImplicationsDataSource;
+  officialVersion?: string; officialFinal?: boolean;
 }) {
   const [cohort, setCohort] = useState<{ contestId: string; subjects: ImplicationSubject[]; stamp: string;
     resultsVersion?: string; poolState: ImplicationsResponse["poolState"] | null; locked: boolean | null } | null>(null);
@@ -33,7 +35,7 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
   const effectiveSelection = useMemo(() => parseBracketLiveState(query).selection, [query]);
   const visibilityKey = cohort?.contestId === contestId ? `${cohort.locked}:${cohort.poolState}` : "loading";
   const resultsVersion = cohort?.contestId === contestId ? cohort.resultsVersion : undefined;
-  const key = `${contestId}:${gameId}:${query}:${source?.version ?? "official"}:${visibilityKey}:${resultsVersion ?? ""}`;
+  const key = `${contestId}:${gameId}:${query}:${source?.version ?? "official"}:${visibilityKey}:${resultsVersion ?? ""}:${officialVersion ?? ""}`;
   const providerStatus = game?.status;
 
   const acceptSubjects = useCallback((data: ImplicationsResponse) => {
@@ -112,6 +114,9 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
   const listError = listFailure?.contestId === contestId ? listFailure.message : "";
   const competition = data ? competitionStory(data) : null;
   const narrative = data ? gameImplicationsNarrative(data, game) : null;
+  const probability = data?.poolState === "available" && data.contestLock?.locked && (!officialFinal || data.game?.officialWinner) && data.probability?.resultsVersion === data.freshness?.resultsVersion ? data.probability : undefined;
+  const currentChance = probability?.forecast.status === "available" ? probability.forecast.entries.find((entry) => entry.entryId === data?.subject?.entryId) : undefined;
+  const conditional = probability?.forecast.status === "available" && !data?.game?.officialWinner ? probability.forecast.conditional.find((row) => row.gameId === gameId) : undefined;
   const refresh = () => { setFailure(null); setResult(null); setListFailure(null); setRetry((value) => value + 1); };
   if (!gameId) return <p className="p-4 text-sm text-slate-600">This development event isn’t part of the CFP bracket. Game implications are available on tournament games.</p>;
   return <div className="space-y-4 p-4 text-sm leading-relaxed text-slate-700" data-bracket-implications>
@@ -135,8 +140,15 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                   {!competition?.headline && narrative.story?.main.body ? <p className="mt-2">{narrative.story.main.body}</p> : null}
                   {selected.snapshotStatus === "draft" ? <p className="mt-1 text-xs text-slate-500">Private draft · current contest rules</p> : null}
                 </header>
+                {currentChance && <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2" aria-label="Current chance of 1st">
+                  <div className="flex items-baseline justify-between gap-2"><span className="text-xs font-semibold">{probability?.forecast.status === "available" && probability.forecast.modelVersion === null ? "1st-place result" : "Estimated chance of 1st"}</span><strong className="text-xl font-black tabular-nums text-slate-950">{probabilityPercent(currentChance.firstOrShared)}</strong></div>
+                  <p className="text-xs text-slate-500">Includes shared first. {conditional ? "Based on pregame ratings and official results." : probability?.forecast.status === "available" && probability.forecast.modelVersion !== null ? "Based on the latest official results and team ratings." : "Based on final standings."}</p>
+                </div>}
+                {probability?.forecast.status === "unavailable" && <p className="text-xs text-slate-500">{unavailableProbabilityMessage(probability.forecast.reason)}</p>}
                 {narrative.story?.showOutcomes ? <section aria-label="Possible outcomes" className="grid gap-3 sm:grid-cols-2">
                   {narrative.cards.map((card) => {
+                    const chance = conditional?.outcomes.find((outcome) => outcome.teamId === card.teamId)?.entries.find((entry) => entry.entryId === data.subject?.entryId);
+                    const difference = chance && currentChance ? chance.firstOrShared - currentChance.firstOrShared : 0;
                     const state = {
                       hypothetical: { label: "", tone: "border-slate-200 bg-slate-50", points: "Possible points this game" },
                       leading: { label: "Currently leading", tone: "border-sky-300 bg-sky-50", points: "Possible points this game" },
@@ -156,6 +168,10 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                           {card.futureKept > 0 ? <div className="flex justify-between gap-2"><dt>{card.state === "confirmed" || card.state === "alternate" ? "Future points preserved" : "Future points still alive"}</dt><dd className="font-bold tabular-nums">{card.futureKept}</dd></div> : null}
                           {card.futureLost > 0 ? <div className="flex justify-between gap-2"><dt>Future points lost</dt><dd className={`font-bold tabular-nums ${card.state !== "alternate" ? "text-amber-800" : ""}`}>{card.futureLost}</dd></div> : null}
                         </dl> : null}
+                      {chance && currentChance && <div className="mt-2 border-t border-slate-200 pt-2" aria-label="Conditional chance of 1st">
+                        <div className="flex items-baseline justify-between gap-2"><p className="text-xs font-semibold">Chance of 1st if they win</p><strong className="text-lg font-black tabular-nums text-slate-950">{probabilityPercent(chance.firstOrShared)}</strong></div>
+                        <p className={`text-right text-xs font-bold tabular-nums ${difference > 1e-8 ? "text-emerald-700" : difference < -1e-8 ? "text-rose-700" : "text-slate-500"}`}>{probabilityChange(difference)}</p>
+                      </div>}
                       {competition?.cards[card.teamId] ? competition.cardDetails[card.teamId] ? <ExpandableExplanation key={selected.masterBracketId} className="mt-2 border-t border-slate-200" rowClassName="text-xs font-semibold" detailClassName="text-slate-600"
                         summary={competition.cardDetails[card.teamId].summary}>
                         <p>{competition.cardDetails[card.teamId].explanation}</p>

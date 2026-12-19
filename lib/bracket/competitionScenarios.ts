@@ -1,5 +1,6 @@
 import { isBracketScore, rankBracketEntries, usesChampionshipTiebreaker } from "./ranking";
-import { pointsForRound, validateBracketResults } from "./scoring";
+import { validateBracketResults } from "./scoring";
+import { visitBracketPaths, type ScenarioLeaf } from "./scenarioTraversal";
 import { eliminationEvidence } from "./competitionExplanation";
 import { orderedBracketGames, resolveBracketGame, validateBracketPicks } from "./topology";
 import type { BracketPicks, BracketResults, BracketScoringRules, BracketTopology } from "./types";
@@ -95,27 +96,7 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
   if (!selected.length || subject < 0) return null;
 
   const entryIndexes = new Map(entries.map((entry, index) => [entry.id, index]));
-  const indexes = new Map(games.map(({ id }, index) => [id, index]));
   const initial = games.map(({ id }) => results[id] ?? null);
-  const sources = games.map(({ sources }) => sources.map((source) =>
-    source.type === "team" ? source.teamId : indexes.get(source.gameId)!));
-  // For a complete legal path, scoring is exactly the sum of correctly picked winners.
-  // Prepare round weights once so validation and partial-bracket accounting stay out of the leaf loop.
-  const awards = games.map((game) => {
-    const byWinner = new Map<string, Array<{ index: number; points: number }>>();
-    entries.forEach((entry, index) => {
-      const points = pointsForRound(game.roundKey, entry.rules);
-      const pick = entry.picks[game.id];
-      if (!pick || points === 0) return;
-      const list = byWinner.get(pick) ?? [];
-      list.push({ index, points });
-      byWinner.set(pick, list);
-    });
-    return byWinner;
-  });
-  const winners: string[] = [];
-  const scores = new Float64Array(entries.length);
-  const priorScores = games.map(() => new Float64Array(entries.length));
   const order = entries.map((_, index) => index);
   const ranks = new Int32Array(entries.length);
   // Score evidence is only usable on a fully official path.
@@ -125,7 +106,7 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
   const confirmedRemaining = games.flatMap((game, index) => !results[game.id] && resolveBracketGame(topology, game.id, results).teamIds.every(Boolean) ? [index] : []);
   const byGame = new Map(selected.map((index) => [index, new Map<string, ReturnType<typeof newSummary>>() ]));
 
-  function record(summary: ReturnType<typeof newSummary>, leaders: number[], final: ReturnType<typeof firstPlacePossibilities>) {
+  function record(summary: ReturnType<typeof newSummary>, leaders: number[], final: ReturnType<typeof firstPlacePossibilities>, { scores, winners }: ScenarioLeaf) {
     summary.paths++;
     let example: BracketResults | undefined;
     summary.entries.forEach((row, index) => {
@@ -166,47 +147,31 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
     });
   }
 
-  function visit(index: number) {
-    if (index === games.length) {
-      order.sort((a, b) => scores[b] - scores[a] || a - b);
-      const leaders: number[] = [];
-      order.forEach((entry, i) => {
-        ranks[entry] = i && scores[entry] === scores[order[i - 1]] ? ranks[order[i - 1]] : i + 1;
-        if (ranks[entry] === 1) leaders.push(entry);
-      });
-      const key = leaders.join(",");
-      let final = cache.get(key);
-      if (!final) {
-        final = firstPlacePossibilities(leaders, entries, total);
-        cache.set(key, final);
-      }
-      record(overall, leaders, final);
-      for (const [gameIndex, byWinner] of byGame) {
-        const teamId = winners[gameIndex];
-        let branch = byWinner.get(teamId);
-        if (!branch) {
-          branch = newSummary(entries);
-          byWinner.set(teamId, branch);
-        }
-        record(branch, leaders, final);
-      }
-      return;
+  visitBracketPaths(games, results, entries, (leaf) => {
+    const { scores, winners } = leaf;
+    order.sort((a, b) => scores[b] - scores[a] || a - b);
+    const leaders: number[] = [];
+    order.forEach((entry, i) => {
+      ranks[entry] = i && scores[entry] === scores[order[i - 1]] ? ranks[order[i - 1]] : i + 1;
+      if (ranks[entry] === 1) leaders.push(entry);
+    });
+    const key = leaders.join(",");
+    let final = cache.get(key);
+    if (!final) {
+      final = firstPlacePossibilities(leaders, entries, total);
+      cache.set(key, final);
     }
-    const teams = sources[index].map((source) => typeof source === "number" ? winners[source] : source);
-    for (const winner of initial[index] ? [initial[index]] : teams) {
-      if (winner === null || !teams.includes(winner)) continue;
-      winners[index] = winner;
-      const points = awards[index].get(winner) ?? [];
-      const prior = priorScores[index];
-      for (const value of points) {
-        prior[value.index] = scores[value.index];
-        scores[value.index] += value.points;
+    record(overall, leaders, final, leaf);
+    for (const [gameIndex, byWinner] of byGame) {
+      const teamId = winners[gameIndex];
+      let branch = byWinner.get(teamId);
+      if (!branch) {
+        branch = newSummary(entries);
+        byWinner.set(teamId, branch);
       }
-      visit(index + 1);
-      for (const value of points) scores[value.index] = prior[value.index];
+      record(branch, leaders, final, leaf);
     }
-  }
-  visit(0);
+  });
 
   function finish(summary: ReturnType<typeof newSummary>, evidenceResults: BracketResults | null = results) {
     return {

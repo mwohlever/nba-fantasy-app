@@ -33,6 +33,7 @@ export async function GET(request: Request, context: { params: Promise<{ contest
       subjects: overview === "participant" ? result.subjects : [], subject: result.subject,
       poolState: result.poolState, readiness: result.readiness,
       participant: result.overview?.participant ?? null, competition: result.overview?.competition ?? null,
+      probability: result.probability,
     } : watch ? {
       contestId: result.contestId, groupId: result.groupId, subjects: result.subjects, subject: result.subject,
       poolState: result.poolState, readiness: result.readiness, games: result.watchGames ?? [],
