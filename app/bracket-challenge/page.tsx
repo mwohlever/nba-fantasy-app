@@ -51,6 +51,7 @@ function BracketChallengePage() {
         if (value) next.set(key, value);
       }
     }
+    if (destination === "insights" && next.size) next.set("view", "competition");
     const route = bracketChallengeRoutes(contestId)[destination];
     router.replace(next.size ? route + "?" + next : route, { scroll: false });
   }, [destination, loading, contestId, explicitId, params, router]);

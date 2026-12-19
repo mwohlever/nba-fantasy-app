@@ -77,7 +77,7 @@ test("Bracket navigation restores validated contest context across sessions, spo
     await expected("a-alternate");
     await page.goto(base + "/bracket-challenge/a-historical?entryId=9");
     await page.waitForURL(/a-historical/);
-    await page.waitForFunction(() => document.querySelector(".app-mobile-bottom-nav a[aria-label='Insights']")?.getAttribute("href") === "/bracket-challenge/a-historical/insights?entryId=9");
+    await page.waitForFunction(() => document.querySelector(".app-mobile-bottom-nav a[aria-label='Insights']")?.getAttribute("href") === "/bracket-challenge/a-historical/insights?entryId=9&view=competition");
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('bracket-contest-history:["a","member-a","a-bracket_challenge"]') || "[]")[0] === "a-historical");
     await page.goto(base + "/bracket-challenge");
     await expected("a-alternate");

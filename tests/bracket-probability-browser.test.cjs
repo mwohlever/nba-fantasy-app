@@ -138,3 +138,42 @@ test("production Chance to Win components work in the eleven-participant simulat
     }
   } finally { await browser.close(); }
 });
+
+test("history chart shows eleven participants, corrections, stale data and privacy at mobile and desktop widths", {
+  skip: !(modulePath && base) && "Set Chromium and Dev URL", timeout: 120000,
+}, async () => {
+  const browser = await require(modulePath).chromium.launch({ executablePath: process.env.BRACKET_CHROMIUM_PATH });
+  try {
+    for (const width of [320,390,1024]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: width < 640, hasTouch: width < 640 });
+      await page.route("**/*", async route => {
+        if (new URL(route.request().url()).origin !== new URL(base).origin) return route.abort();
+        if (new URL(route.request().url()).pathname.startsWith("/api/")) return route.fulfill({json:{}});
+        return route.continue();
+      });
+      await page.goto(base + "/dev/cfp-simulation");
+      await page.getByLabel("Simulation scenario").selectOption("probability-history");
+      const chart = page.getByRole("region",{name:"Chance of 1st Over Time"});
+      await chart.waitFor();
+      assert.equal(await chart.getByLabel("Highlight").locator("option").count(),11);
+      await chart.getByLabel("Highlight").selectOption("3");
+      assert.match(await chart.innerText(),/Casey/);
+      await chart.getByRole("button",{name:"Before the first game"}).focus();
+      await chart.getByRole("button",{name:"Before the first game"}).press("Enter");
+      assert.match(await chart.innerText(),/Before the first game/);
+      await chart.getByText("Show / hide").click();
+      await chart.getByRole("checkbox",{name:"Jordan"}).uncheck();
+      assert.equal(await chart.getByRole("checkbox",{name:"Jordan"}).isChecked(),false);
+      await chart.getByText("Show / hide").click();
+      await page.getByLabel("Simulation game", { exact: true }).selectOption("r1-1");
+      await page.getByLabel("Simulation winner").selectOption("sim-team-8");
+      await chart.getByRole("button",{name:"Result correction"}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+      await page.getByLabel("Simulation probability ratings").selectOption("stale");
+      await chart.waitFor();
+      await page.getByLabel("Simulation contest lock").selectOption("before");
+      assert.equal(await chart.count(),0);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

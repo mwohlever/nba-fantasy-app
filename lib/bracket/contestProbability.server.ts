@@ -9,7 +9,7 @@ import type { BracketResults, BracketTopology } from "./types";
 
 /** CFBD's FBS team IDs correspond to ESPN IDs. Verify the school as well,
  * so an ambiguous name or conflicting ID never silently substitutes a team. */
-export function verifiedFootballRatingMapping(teams: BracketChallengeDetail["teams"], identities: { providerId: string; school: string }[]) {
+export function verifiedFootballRatingMapping(teams: Pick<BracketChallengeDetail["teams"][number], "providerTeamId" | "displayName">[], identities: { providerId: string; school: string }[]) {
   const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const names = Object.fromEntries(teams.map((team) => [team.providerTeamId, team.displayName]));
   const mapping: Record<string, string> = {};
@@ -21,6 +21,12 @@ export function verifiedFootballRatingMapping(teams: BracketChallengeDetail["tea
   return mapping;
 }
 
+export async function loadContestRatingInputs(season: number, teams: Pick<BracketChallengeDetail["teams"][number], "providerTeamId" | "displayName">[]) {
+  const provider = await loadProbabilitySnapshot("college_football", season);
+  return provider.status === "available"
+    ? mapProbabilitySnapshot(provider.snapshot, verifiedFootballRatingMapping(teams, provider.identities)) : null;
+}
+
 /** Called only after existing Group access and frozen cohort checks pass. No
  * Group pick content is put in the shared provider cache. */
 export async function getContestProbability(detail: BracketChallengeDetail, topology: BracketTopology, results: BracketResults,
@@ -28,10 +34,7 @@ export async function getContestProbability(detail: BracketChallengeDetail, topo
   try {
     let snapshot: ProbabilitySnapshot | null = null;
     if (entries.length && topology.games.some((game) => !results[game.id])) {
-      const provider = await loadProbabilitySnapshot("college_football", detail.competition.season);
-      if (provider.status === "available") {
-        snapshot = mapProbabilitySnapshot(provider.snapshot, verifiedFootballRatingMapping(detail.teams, provider.identities));
-      }
+      snapshot = await loadContestRatingInputs(detail.competition.season, detail.teams);
     }
     const seeds = Object.fromEntries(detail.teams.map((team) => [team.providerTeamId, team.seed]));
     return analyzeCompetitionProbability({ topology, results, entries, poolState: "available", snapshot, officialTotal,

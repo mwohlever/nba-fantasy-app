@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import ExpandableExplanation from "./ExpandableExplanation";
-import ChanceToWin from "./ChanceToWin";
+import ChanceToWin, { raceStatus } from "./ChanceToWin";
+import { probabilityHistoryStories, probabilityHistoryMovers } from "@/lib/bracket/probabilityHistory";
+import { probabilityChange } from "@/lib/bracket/probabilityPresentation";
 import { probabilityPercent, unavailableProbabilityMessage } from "@/lib/bracket/probabilityPresentation";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { InsightsPerspective, InsightsResponse } from "@/lib/bracket/insightsOverview";
@@ -15,16 +17,6 @@ export const insightSubjectKey = (subject: ImplicationSubject) =>
 const panel = "rounded-2xl border border-slate-700 bg-slate-900 p-4";
 const muted = "text-sm text-slate-300";
 
-function raceStatus(outlook: string | null) {
-  switch (outlook) {
-    case "Out of first-place contention": return { text: "Eliminated from first", color: "text-slate-400" };
-    case "First place secured": return { text: "First secured", color: "text-emerald-200" };
-    case "At least a share of first on points": return { text: "At least a share on points", color: "text-emerald-200" };
-    case "Can still tie for first on points": return { text: "Needs a points tie", color: "text-amber-200" };
-    case "Still in contention for first": return { text: "In contention", color: "text-sky-200" };
-    default: return { text: outlook, color: "text-slate-300" };
-  }
-}
 
 function GameLink({ gameId, href, onGame, children }: {
   gameId: string; href?: (gameId: string) => string; onGame?: (gameId: string) => void; children: React.ReactNode;
@@ -50,6 +42,9 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
   const competition = data?.competition;
   const probability = data?.contestLock.locked && data.poolState === "available" ? data.probability : undefined;
   const participantChance = probability?.forecast.status === "available" ? probability.forecast.entries.find((entry) => entry.entryId === data?.subject?.entryId) : undefined;
+  const historyStories = probability && competition ? probabilityHistoryStories(probability.history ?? [],
+    new Map(probability.participants.map((entry) => [entry.entryId, entry.label])), new Set((competition.race ?? []).filter((row) => !row.eliminated).map((row) => row.entryId)), probability.teamNames) : [];
+  const participantMove = probabilityHistoryMovers(probability?.history ?? []).find((row) => row.entryId === data?.subject?.entryId && Math.abs(row.delta) >= .05);
   const sections = [
     { label: "Your brackets", rows: data?.subjects.filter((subject) => subject.isAccountOwner) ?? [] },
     { label: "Managed brackets", rows: data?.subjects.filter((subject) => !subject.isAccountOwner && subject.isManagedByViewer) ?? [] },
@@ -94,6 +89,7 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             {participantChance && <div><dt className="text-slate-400">{probability?.forecast.status === "available" && probability.forecast.modelVersion === null ? "1st place" : "Estimated chance of 1st"}</dt><dd className="text-lg font-black tabular-nums text-sky-200">{probabilityPercent(participantChance.firstOrShared)}</dd>
               {participantChance.shared > 0 && <dd className="text-xs text-slate-300">{probabilityPercent(participantChance.outright)} outright · {probabilityPercent(participantChance.shared)} shared</dd>}</div>}
           </dl>
+          {participantMove && <p className="mt-2 text-xs text-slate-300">Last comparable result update: {probabilityPercent(participantMove.previous)} → {probabilityPercent(participantMove.current)} ({probabilityChange(participantMove.delta)}).</p>}
           {probability?.forecast.status === "unavailable" && <p className="mt-2 text-xs text-slate-400">{unavailableProbabilityMessage(probability.forecast.reason)}</p>}
           {participant.outlook && <div className="mt-3 border-t border-slate-700">
             <ExpandableExplanation key={data.subject ? insightSubjectKey(data.subject) : "outlook"} summary={<span className="font-semibold text-sky-200">{participant.outlook}</span>} detailClassName="text-slate-300">
@@ -136,8 +132,8 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             : competition.final.leaders.length === 1 ? "Group winner" : "Shared first place"}</h2>
             <p className={muted}>{competition.final.leaders.join(", ")} · {pointLabel(competition.final.points)}{competition.final.awaitingScore ? " · Awaiting the official championship score" : ""}</p></div> : null}
           {probability && <ChanceToWin key={data.contestId} probability={probability} competition={competition} />}
-          {competition.stories.length > 0 && <div className={panel}><h2 className="text-lg font-black">Around the Group</h2>
-            <ul className="mt-2 divide-y divide-slate-700">{competition.stories.map((story) => <li key={story.key} className="py-3">
+          {(competition.stories.length > 0 || historyStories.length > 0) && <div className={panel}><h2 className="text-lg font-black">Around the Group</h2>
+            <ul className="mt-2 divide-y divide-slate-700">{historyStories.map((story) => <li key={story.key} className="py-3"><h3 className="font-semibold">{story.headline}</h3><p className={muted}>{story.detail}</p>{story.gameId && <GameLink gameId={story.gameId} href={href} onGame={onGame}>Game implications →</GameLink>}</li>)}{competition.stories.map((story) => <li key={story.key} className="py-3">
               {story.detail && story.detail.length > 140 ? <ExpandableExplanation summary={<span role="heading" aria-level={3} className="font-semibold">{story.headline}</span>} detailClassName="text-slate-300">
                 <p>{story.detail}</p>
               </ExpandableExplanation> : <>
@@ -146,7 +142,7 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
               </>}
               {story.gameId && <GameLink gameId={story.gameId} href={href} onGame={onGame}>Game implications →</GameLink>}
             </li>)}</ul></div>}
-          {!competition.final && (competition.hasResults || competition.clinched.length > 0 || competition.eliminated > 0 || competition.paths.length > 0 || competition.race?.some((row) => row.necessary.length)) && <div className={panel}><h2 className="text-lg font-black">The race for first</h2>
+          {probability?.forecast.status !== "available" && !competition.final && (competition.hasResults || competition.clinched.length > 0 || competition.eliminated > 0 || competition.paths.length > 0 || competition.race?.some((row) => row.necessary.length)) && <div className={panel}><h2 className="text-lg font-black">The race for first</h2>
             {(competition.clinched.length > 0 || competition.eliminated > 0) && <p className={muted}>{competition.clinched.length ? `${competition.clinched.join(", ")} secured first place.`
               : competition.eliminated ? `${competition.contenders} still in contention · ${competition.eliminated} out of the race for first`
                 : ""}</p>}

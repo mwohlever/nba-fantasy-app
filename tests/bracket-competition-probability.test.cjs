@@ -148,3 +148,35 @@ test("privacy, unavailable inputs, stale data, and mathematical elimination are 
   assert.deepEqual(hidden.entrants, []);
   assert.equal(hidden.mathematical, null);
 });
+
+test("probability history records legal transitions and corrections, with no live or pre-lock history exposure", () => {
+  const { probabilityGameChange, probabilityHistoryMovers, comparableProbabilityPoints } = require("../lib/bracket/probabilityHistory.ts");
+  const initial = sim.loadSimulationPreset("probability-history").state;
+  const history = sim.simulationInsights(initial, 1, false, "competition").probability.history;
+  assert.equal(history.length, 6);
+  assert.equal(history[0].entries.length, 11);
+  assert.equal(Object.keys(history[0].resultState).length, 0);
+  for (const point of history) near(point.entries.reduce((sum, entry) => sum + entry.expectedShare, 0), 1);
+  assert.ok(comparableProbabilityPoints(history[0],history[1]));
+  assert.ok(probabilityHistoryMovers(history).length === 11);
+  assert.ok(probabilityGameChange(history,"r1-1",1));
+  const corrected = sim.transitionSimulation(initial,"r1-1","official_final",team(8));
+  const updated = sim.simulationInsights(corrected,1,false,"competition").probability.history;
+  assert.equal(updated.length,7);
+  assert.equal(updated.at(-1).resultState["qf-1"],undefined);
+  assert.equal(probabilityGameChange(updated,"r1-1",1),null);
+  const live = sim.transitionSimulation(corrected,"qf-2","live",team(4));
+  assert.equal(sim.simulationInsights(live,1,false,"competition").probability.history.length,7);
+  assert.equal(sim.simulationInsights(live,1,true,"competition").probability,undefined);
+  assert.equal(sim.simulationInsights(live,1,false,"competition","stale").probability.history.length,7);
+});
+
+test("Games to Watch uses conditional probability swings only after lock and falls back on stale estimates", () => {
+  const state = sim.loadSimulationPreset("probability-eleven").state;
+  const current = sim.simulationWatch(state, 6, false).games;
+  assert.ok(current.length <= 3);
+  assert.ok(current.some(game => game.gameId === "r1-2" && game.explanation.includes("estimated") && game.explanation.includes("chance of 1st")));
+  for (const games of [sim.simulationWatch(state,6,true).games, sim.simulationWatch(state,6,false,"stale").games])
+    assert.ok(games.every(game => !game.explanation.includes("estimated")));
+  assert.ok(current.every(game => game.gameId.startsWith("r1-")));
+});

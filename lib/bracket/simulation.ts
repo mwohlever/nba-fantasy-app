@@ -44,7 +44,8 @@ export const simulationEntries: Array<ScenarioEntry & { label: string; entrantNa
     : { first_round: 10, quarterfinal: 20, semifinal: 40, championship: 80 } }));
 
 export type SimulationPhase = "pregame" | "live" | "provider_final" | "official_final";
-export type SimulationState = { results: BracketResults; phases: Record<string, SimulationPhase>; winners: Record<string, string>; revision: number; preset?: string; championshipTotal?: number };
+type SimulationHistoryFrame = { results: BracketResults; championshipTotal?: number };
+export type SimulationState = { results: BracketResults; phases: Record<string, SimulationPhase>; winners: Record<string, string>; revision: number; preset?: string; championshipTotal?: number; historyFrames?: SimulationHistoryFrame[] };
 export const initialSimulationState = (): SimulationState => ({ results: {}, phases: {}, winners: {}, revision: 0 });
 
 /** A correction/removal invalidates descendants before rebuilding the official result map. */
@@ -66,12 +67,15 @@ export function transitionSimulation(state: SimulationState, gameId: string, pha
   if (!next.results.champ || gameId === "champ" && oldResult !== newResult) delete next.championshipTotal;
   if (newResult) next.results[gameId] = newResult;
   validateBracketResults(simulationTopology, next.results);
+  if (oldResult !== newResult) next.historyFrames = [...(state.historyFrames ?? [{ results: state.results, championshipTotal: state.championshipTotal }]),
+    { results: next.results, championshipTotal: next.championshipTotal }];
   return next;
 }
 
 export function correctSimulationChampionshipTotal(state: SimulationState, total: number): SimulationState {
   if (!state.results.champ || !Number.isSafeInteger(total) || total < 1) throw new Error("Finalize the championship before correcting its score.");
-  return { ...state, championshipTotal: total, revision: state.revision + 1 };
+  return { ...state, championshipTotal: total, revision: state.revision + 1,
+    historyFrames: total === state.championshipTotal ? state.historyFrames : [...(state.historyFrames ?? [{ results: state.results, championshipTotal: state.championshipTotal }]), { results: state.results, championshipTotal: total }] };
 }
 
 /** Convenience for later-round testing: establishes legal feeders using an explicitly chosen fictional bracket. */
@@ -141,6 +145,7 @@ export function simulationResponse(state: SimulationState, gameId: string | unde
     : null;
   const teamNames = Object.fromEntries(simulationTeams.map((team) => [team.providerTeamId, team.displayName]));
   const probability = includeExact && node && entry && visibility.pool === "available" ? contestProbabilityPresentation(simulationForecast(state, [node.id], false, ratingsState), subjects, String(state.revision), teamNames) : undefined;
+  if (probability) probability.history = simulationProbabilityHistory(state);
   return { groupId: "simulation-only", contestId: "cfp-simulation", competitionId: 0, subjects, subject, probability,
     contestLock, poolState: visibility.pool, readiness: subject ? "available" : "selection_required",
     game: node ? { gameId: node.id, bracketGameId: simulationTopology.games.indexOf(node) + 1, providerEventId: null,
@@ -154,7 +159,7 @@ export function simulationResponse(state: SimulationState, gameId: string | unde
     freshness: { readAt: new Date().toISOString(), topologyVersion: 1, resultsVersion: String(state.revision) } };
 }
 
-export function simulationWatch(state: SimulationState, entryId: number, preLock: boolean) {
+export function simulationWatch(state: SimulationState, entryId: number, preLock: boolean, ratingsState: SimulationRatingsState = "available") {
   const selection = { entryId };
   const context = simulationResponse(state, undefined, selection, preLock);
   const upcoming = simulationTopology.games.filter((node) => !state.results[node.id]);
@@ -163,8 +168,9 @@ export function simulationWatch(state: SimulationState, entryId: number, preLock
   const exact = !preLock ? analyzeUpcomingCompetitionScenarios({
     topology: simulationTopology, results: state.results, entries: simulationEntriesFor(state), subjectId: entryId,
   }, resolved.map(({ node }) => node.id)) : null;
+  const probability = !preLock ? contestProbabilityPresentation(simulationForecast(state, resolved.map(({ node }) => node.id), false, ratingsState), context.subjects, String(state.revision), context.teamNames) : undefined;
   return { ...context, games: rankGamesToWatch(games.map(({ node, matchup, provider }) => ({
-    response: { ...simulationResponse(state, node.id, selection, preLock, false), competitionScenarios: exact?.get(node.id) },
+    response: { ...simulationResponse(state, node.id, selection, preLock, false), competitionScenarios: exact?.get(node.id), probability },
     roundOrder: node.roundOrder, matchup, provider,
   }))) };
 }
@@ -190,6 +196,7 @@ export function simulationInsights(state: SimulationState, entryId: number, preL
     })),
   });
   const probability = preLock ? undefined : contestProbabilityPresentation(simulationForecast(state, perspective === "competition" ? simulationTopology.games.map((game) => game.id) : [], false, ratingsState), subjects, String(state.revision), context.teamNames);
+  if (probability) probability.history = simulationProbabilityHistory(state);
   return { ...context, ...overview, probability, subject, subjects: perspective === "participant" ? subjects : [],
     readiness: subject ? "available" : "selection_required" };
 }
@@ -217,6 +224,21 @@ function simulationForecast(state: SimulationState, conditionalGameIds: string[]
     snapshot: ratingsState === "missing" ? null : snapshot, venue: (game, teams) => cfpMatchupVenue(game, teams, seeds), conditionalGameIds, now });
 }
 
+function simulationProbabilityHistory(state: SimulationState): import("./probabilityHistory").ProbabilityHistoryPoint[] {
+  const frames = state.historyFrames ?? [{ results: state.results, championshipTotal: state.championshipTotal }];
+  return frames.flatMap((frame, index) => {
+    const historical = { ...state, ...frame, championshipTotal: frame.championshipTotal, phases: Object.fromEntries(Object.keys(frame.results).map((id) => [id, "official_final" as const])),
+      winners: frame.results as Record<string,string> };
+    const forecast = simulationForecast(historical, [], false, "available");
+    if (forecast.status !== "available") return [];
+    const time = new Date(Date.parse("2026-12-19T00:00:00Z") + index * 60 * 60 * 1000).toISOString();
+    return [{ eventId: index + 1, observedAt: time, recordedAt: time, provenance: index ? "archived_ratings" as const : "baseline" as const,
+      modelVersion: probabilityModelVersion, ratingObservedAt: "2026-12-19T00:00:00.000Z",
+      resultState: Object.fromEntries(Object.entries(frame.results).flatMap(([id, winner]) => winner ? [[id, { winner, score: id === "champ" ? { total: frame.championshipTotal ?? 44 } : null, round: simulationTopology.games.find((game) => game.id === id)?.roundKey, roundSize: simulationTopology.games.filter((game) => game.roundKey === simulationTopology.games.find((node) => node.id === id)?.roundKey).length }]] : [])),
+      entries: forecast.entries }];
+  });
+}
+
 export function simulationProbability(state: SimulationState, gameId: string, preLock: boolean, ratingsState: SimulationRatingsState = "available") {
   const entries = simulationEntriesFor(state);
   const championship = state.results.champ ? simulationMatchup(state, "champ").provider : null;
@@ -240,6 +262,7 @@ const exactPresets: Record<string, { label: string; gameId: string; feeder: numb
 };
 
 export const simulationPresets = [
+  { id: "probability-history", label: "Chance to Win · Tournament history (11 participants)" },
   { id: "probability-eleven", label: "Chance to Win · Eleven participants" },
   { id: "probability-start", label: "Chance to Win · Before first game" },
   { id: "probability-shared", label: "Chance to Win · Identical picks and shared first" },
@@ -293,7 +316,7 @@ export function simulationEntriesFor(state: SimulationState) {
       if (state.preset === "probability-shared") entry.picks = { ...simulationEntries[3].picks };
     }
   }
-  if (state.preset === "probability-eleven") {
+  if (state.preset === "probability-eleven" || state.preset === "probability-history") {
     for (const [index, name] of ["Morgan", "Riley", "Quinn", "Avery", "Sam", "Jamie", "Drew"].entries()) {
       const picks: BracketPicks = {};
       for (const [gameIndex, node] of simulationTopology.games.entries()) {
@@ -323,6 +346,11 @@ export function loadSimulationPreset(preset: string, revision = 0) {
   if (preset === "championship" || preset === "complete") {
     state = prepareSimulationMatchup(state, "champ", 4); gameId = "champ";
     if (preset === "complete") state = transitionSimulation(state, "champ", "official_final", "sim-team-2");
+  }
+  if (preset === "probability-history") {
+    for (const [id, winner] of [["r1-1", "sim-team-9"], ["r1-2", "sim-team-5"], ["r1-3", "sim-team-10"], ["r1-4", "sim-team-6"], ["qf-1", "sim-team-9"]])
+      state = transitionSimulation(state, id, "official_final", winner);
+    gameId = "qf-2";
   }
   if (preset === "probability-shared") { state = prepareSimulationMatchup(state, "champ", 4); gameId = "champ"; }
   const exact = exactPresets[preset];

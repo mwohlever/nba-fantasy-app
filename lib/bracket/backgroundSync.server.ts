@@ -23,20 +23,20 @@ function compactSummary(result: SyncSummary): SyncSummary {
 }
 
 /** Pure eligibility rule. Bounds historical polling while allowing recent final scoring retries. */
-export function bracketCompetitionNeedsSync(competition: Competition, games: Game[], contests: Contest[], now = new Date()): boolean {
+export function bracketCompetitionNeedsSync(competition: Competition, games: Game[], contests: Contest[], now = new Date(), historyPending = false): boolean {
   if (!supported.has(`${competition.sport_key}:${competition.format_key}`) || !games.length || !contests.length) return false;
   if (!new Set(["setup", "open", "in_progress", "final"]).has(competition.status)) return false;
   const activeContest = contests.some((contest) => contest.status !== "final");
   const unresolved = games.some((game) => game.status !== "final" || !game.winner_team_id);
   const scoringPending = games.some((game) => bracketScoringPending(game.status, game.winner_team_id, game.metadata));
-  if (!unresolved && !scoringPending) return false;
-  if (!activeContest && competition.status !== "final" && !scoringPending) return false;
+  if (!unresolved && !scoringPending && !historyPending) return false;
+  if (!activeContest && competition.status !== "final" && !scoringPending && !historyPending) return false;
   const gameDates = games.map((game) => game.scheduled_at && Date.parse(game.scheduled_at)).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   const start = competition.starts_at ? Date.parse(competition.starts_at) : gameDates.length ? Math.min(...gameDates) : NaN;
   const end = competition.ends_at ? Date.parse(competition.ends_at) : gameDates.length ? Math.max(...gameDates) : Number.isFinite(start) ? start + 60 * day : NaN;
   if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
   const current = now.getTime();
-  return start <= current + 14 * day && end >= current - (scoringPending ? 30 : 7) * day;
+  return start <= current + 14 * day && end >= current - (scoringPending || historyPending ? 30 : 7) * day;
 }
 
 async function discoverBracketCompetitions(now: Date) {
@@ -58,7 +58,14 @@ async function discoverBracketCompetitions(now: Date) {
       supabaseAdmin.from("bracket_contests").select("status").eq("competition_id", competition.id),
     ]);
     if (gamesResult.error || contestsResult.error) throw new Error(`Bracket discovery failed for ${competition.id}: ${gamesResult.error?.message ?? contestsResult.error?.message}`);
-    if (bracketCompetitionNeedsSync(competition, (gamesResult.data ?? []) as Game[], (contestsResult.data ?? []) as Contest[], now)) eligible.push(competition.id);
+    const games = (gamesResult.data ?? []) as Game[];
+    const contests = (contestsResult.data ?? []) as Contest[];
+    let historyPending = false;
+    if (competition.sport_key === "college_football" && competition.format_key === "cfp" && games.length && games.every((game) => game.status === "final" && game.winner_team_id)) {
+      const history = await supabaseAdmin.rpc("bracket_probability_history_pending", { p_competition_id: competition.id });
+      historyPending = !history.error && history.data === true;
+    }
+    if (bracketCompetitionNeedsSync(competition, games, contests, now, historyPending)) eligible.push(competition.id);
   }
   return { considered: competitions.length, eligible };
 }

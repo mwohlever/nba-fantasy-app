@@ -16,6 +16,7 @@ import { buildInsightsOverview, type InsightsOverview, type InsightsPerspective 
 import type { BracketPicks } from "./types";
 import { contestProbabilityPresentation, type ContestProbability } from "./probabilityPresentation";
 import { getContestProbability } from "./contestProbability.server";
+import { readProbabilityHistory } from "./probabilityHistory.server";
 
 export type ImplicationSubject = {
   contestId: string; competitionId: number; entryId: number | null; masterBracketId: string;
@@ -161,6 +162,7 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     const conditionalIds = game ? [game.gameKey] : request.overview === "competition" ? topology.games.map((node) => node.id) : [];
     const forecast = await getContestProbability(detail, topology, results, frozenEntries, officialTotal, conditionalIds);
     result.probability = contestProbabilityPresentation(forecast, allSubjects, result.freshness.resultsVersion, result.teamNames);
+    result.probability.history = await readProbabilityHistory(contestId, frozenEntries.map((entry) => entry.id));
   }
   const overview = (selectedEntry: Parameters<typeof buildInsightsOverview>[0]["selected"]) => buildInsightsOverview({
     context: result, perspective: request.overview!, topology, results, selected: selectedEntry, frozen: frozenEntries, officialTotal,
@@ -206,6 +208,10 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
       [entry, scoreBracket(topology, entry.picks, results, entry.rules)]));
     const currentRound = Math.min(...upcoming.map((row) => row.roundOrder));
     const resolved = upcoming.filter((row) => row.roundOrder === currentRound && resolveBracketGame(topology, row.gameKey, results).teamIds.every(Boolean));
+    if (scenarioInput && frozenEntries) {
+      const forecast = await getContestProbability(detail, topology, results, frozenEntries, officialTotal, resolved.map((row) => row.gameKey));
+      result.probability = contestProbabilityPresentation(forecast, allSubjects, result.freshness.resultsVersion, result.teamNames);
+    }
     const scenarios = scenarioInput ? analyzeUpcomingCompetitionScenarios(scenarioInput, resolved.map((row) => row.gameKey)) : null;
     const { buildBracketLiveScoresModel, getBracketLiveScoresForDetail } = await import("./liveScores.server");
     const shouldCheckProvider = resolved.some((row) => row.providerEventId &&

@@ -35,7 +35,7 @@ export default function BracketTournamentSimulation() {
     list: async () => simulationResponse(state, undefined, undefined, !contestLocked),
     analyze: async (selection, selectedGameId) => simulationResponse(state, selectedGameId, selection, !contestLocked, true, ratingsState),
   }), [state, contestLocked, ratingsState]);
-  const watch = useMemo(() => simulationWatch(state, entryId, !contestLocked), [state, entryId, contestLocked]);
+  const watch = useMemo(() => simulationWatch(state, entryId, !contestLocked, ratingsState), [state, entryId, contestLocked, ratingsState]);
   const isolatedSource = useMemo(() => ({ implications: source, detail: null }), [source]);
   const [demo, setDemo] = useState<"game" | "probability" | InsightsPerspective>("game");
   const insights = useMemo(() => demo === "game" || demo === "probability" ? null : simulationInsights(state, entryId, !contestLocked, demo, ratingsState),

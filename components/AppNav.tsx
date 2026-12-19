@@ -227,7 +227,7 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
       bracketRoutes.leaderboard += `?${bracketContext}`;
       bracketRoutes.bracket += `?${bracketContext}`;
       bracketRoutes.liveScores += `?${bracketContext}`;
-      bracketRoutes.insights += `?${bracketContext}`;
+      bracketRoutes.insights += `?${new URLSearchParams({ ...Object.fromEntries(bracketContext), view: "competition" })}`;
     }
   }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { probabilityGameChange } from "@/lib/bracket/probabilityHistory";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LiveScoreGame } from "@/components/live-scores/LiveScoreCard";
 import type { ImplicationSelection, ImplicationSubject, ImplicationsResponse } from "@/lib/bracket/gameImplications.server";
@@ -116,6 +118,8 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
   const narrative = data ? gameImplicationsNarrative(data, game) : null;
   const probability = data?.poolState === "available" && data.contestLock?.locked && (!officialFinal || data.game?.officialWinner) && data.probability?.resultsVersion === data.freshness?.resultsVersion ? data.probability : undefined;
   const currentChance = probability?.forecast.status === "available" ? probability.forecast.entries.find((entry) => entry.entryId === data?.subject?.entryId) : undefined;
+  const historicalChange = gameId && data?.game?.officialWinner && data.subject?.entryId != null
+    ? probabilityGameChange(probability?.history ?? [], gameId, data.subject.entryId) : null;
   const conditional = probability?.forecast.status === "available" && !data?.game?.officialWinner ? probability.forecast.conditional.find((row) => row.gameId === gameId) : undefined;
   const refresh = () => { setFailure(null); setResult(null); setListFailure(null); setRetry((value) => value + 1); };
   if (!gameId) return <p className="p-4 text-sm text-slate-600">This development event isn’t part of the CFP bracket. Game implications are available on tournament games.</p>;
@@ -142,6 +146,7 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                 </header>
                 {currentChance && <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2" aria-label="Current chance of 1st">
                   <div className="flex items-baseline justify-between gap-2"><span className="text-xs font-semibold">{probability?.forecast.status === "available" && probability.forecast.modelVersion === null ? "1st-place result" : "Estimated chance of 1st"}</span><strong className="text-xl font-black tabular-nums text-slate-950">{probabilityPercent(currentChance.firstOrShared)}</strong></div>
+                  {historicalChange && <p className="text-xs font-semibold">{historicalChange.reconstructed ? "Reconstructed after this game" : "After this game"}: {probabilityPercent(historicalChange.previous)} → {probabilityPercent(historicalChange.current)} ({probabilityChange(historicalChange.current - historicalChange.previous)})</p>}
                   <p className="text-xs text-slate-500">Includes shared first. {conditional ? "Based on pregame ratings and official results." : probability?.forecast.status === "available" && probability.forecast.modelVersion !== null ? "Based on the latest official results and team ratings." : "Based on final standings."}</p>
                 </div>}
                 {probability?.forecast.status === "unavailable" && <p className="text-xs text-slate-500">{unavailableProbabilityMessage(probability.forecast.reason)}</p>}

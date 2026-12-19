@@ -1,3 +1,4 @@
+import { probabilityPercent } from "./probabilityPresentation";
 import { implicationTeamName, pointLabel, possiblePoints } from "./implicationCopy";
 import type { BracketGameCenterMatchup } from "./gameCenter";
 import type { ImplicationsResponse, ImplicationSubject } from "./gameImplications.server";
@@ -37,7 +38,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
   const round = Math.min(...active.map(({ roundOrder }) => roundOrder ?? 0));
   const current = active.filter(({ roundOrder }) => (roundOrder ?? 0) === round);
   const earliest = Math.min(...current.map(({ matchup }) => Date.parse(matchup.scheduledAt ?? "")).filter(Number.isFinite));
-  return current.filter(({ matchup, provider }) => provider?.status === "in" || provider?.status === "post" || !matchup.scheduledAt || Date.parse(matchup.scheduledAt) <= earliest + 48 * 60 * 60 * 1000).flatMap<WatchGame & { priority: number; ownStakes: number; order: number }>(({ response, matchup, provider }, order) => {
+  return current.filter(({ matchup, provider }) => provider?.status === "in" || provider?.status === "post" || !matchup.scheduledAt || Date.parse(matchup.scheduledAt) <= earliest + 48 * 60 * 60 * 1000).flatMap<WatchGame & { priority: number; ownStakes: number; probabilitySwing: number; order: number }>(({ response, matchup, provider }, order) => {
     const { game, subject, analysis } = response;
     if (!game || !subject || !analysis || game.officialWinner || game.officialStatus === "final" || subject.snapshotStatus === "pending") return [];
     const { a, b } = matchup.participants;
@@ -69,6 +70,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     let priority = 0;
     let headline = "";
     let explanation = "";
+    let probabilityStory = false;
     if (exact?.tiebreakerDecisive) {
       priority = 100;
       headline = exact.headline!;
@@ -132,12 +134,30 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
         explanation = `A loss would cost ${rivalLabel} ${possiblePoints(rival.immediatePointsIfWinner, rival.currentFuturePoints)}, compared with ${possiblePoints(immediate, picked.currentFuturePoints)} for this bracket.`;
       }
     }
+    const forecast = groupAvailable ? response.probability?.forecast : undefined;
+    const conditional = forecast?.status === "available" ? forecast.conditional.find((item) => item.gameId === game.gameId) : undefined;
+    const chances = conditional?.outcomes.flatMap((outcome) => {
+      const entry = outcome.entries.find((row) => row.entryId === subject.entryId);
+      return entry ? [{ teamId: outcome.teamId, chance: entry.firstOrShared }] : [];
+    }).sort((left, right) => right.chance - left.chance);
+    const probabilitySwing = chances?.length === 2 ? chances[0].chance - chances[1].chance : 0;
+    if (chances?.length === 2 && probabilitySwing >= 0.08) {
+      const swing = probabilitySwing;
+      if (priority < 95) {
+        priority = Math.max(priority, 76 + Math.min(14, swing * 30));
+        probabilityStory = true;
+        headline = picked && picked.teamId !== chances[0].teamId
+          ? `${name(chances[0].teamId)} could help despite ${own ? "your" : possessive} original pick.`
+          : `A win by ${name(chances[0].teamId)} gives ${own ? "you" : subject.entrantName} a better shot at 1st.`;
+        explanation = `A win by ${name(chances[0].teamId)} would give this bracket an estimated ${probabilityPercent(chances[0].chance)} chance of 1st, compared with ${probabilityPercent(chances[1].chance)} after a win by ${name(chances[1].teamId)}.`;
+      }
+    }
     if (!priority) return [];
 
     // State the current lead separately from the conditional stakes.
     if (status !== "scheduled" && story.highlightedTeamId) {
       const leader = name(story.highlightedTeamId);
-      const consequence = exact?.cards[story.highlightedTeamId] || explanation;
+      const consequence = probabilityStory ? explanation : exact?.cards[story.highlightedTeamId] || explanation;
       explanation = `${status === "live" ? `The lead belongs to ${leader}` : `${leader} finished ahead`}.${consequence ? ` ${consequence}` : ""}`;
     }
     if (explanation === headline) explanation = "";
@@ -146,9 +166,9 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
       seed: team.seed,
     }));
     return [{ gameId: game.gameId, participants, scheduledAt: matchup.scheduledAt, status, headline, explanation,
-      priority, ownStakes, order }];
+      priority, ownStakes, probabilitySwing, order }];
   }).sort((a, b) => (b.status === "live" ? 1 : 0) - (a.status === "live" ? 1 : 0) || b.priority - a.priority ||
-    b.ownStakes - a.ownStakes || (a.scheduledAt ?? "9999").localeCompare(b.scheduledAt ?? "9999") || a.order - b.order)
+    b.probabilitySwing - a.probabilitySwing || b.ownStakes - a.ownStakes || (a.scheduledAt ?? "9999").localeCompare(b.scheduledAt ?? "9999") || a.order - b.order)
     .slice(0, 3)
     .map(({ gameId, participants, scheduledAt, status, headline, explanation }) => ({ gameId, participants, scheduledAt, status, headline, explanation }));
 }

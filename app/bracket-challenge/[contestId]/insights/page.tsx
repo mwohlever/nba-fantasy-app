@@ -26,7 +26,7 @@ function InsightsPage() {
 function ContestInsights({ contestId, groupId }: { contestId: string; groupId: string }) {
   const params = useSearchParams();
   const router = useRouter();
-  const perspective: InsightsPerspective = params.get("view") === "competition" ? "competition" : "participant";
+  const perspective: InsightsPerspective = params.get("view") === "participant" || (params.get("view") !== "competition" && (params.has("entryId") || params.has("entrantId"))) ? "participant" : "competition";
   const query = new URLSearchParams({ overview: perspective });
   if (perspective === "participant") {
     if (params.has("entryId")) query.set("entryId", params.get("entryId")!);
@@ -86,8 +86,7 @@ function ContestInsights({ contestId, groupId }: { contestId: string; groupId: s
 
   function navigate(view: InsightsPerspective, subject?: ImplicationSubject | null) {
     const next = new URLSearchParams(params.toString());
-    if (view === "competition") next.set("view", "competition");
-    else next.delete("view");
+    next.set("view", view);
     if (subject !== undefined) {
       for (const key of ["entryId", "entrantId", "bracket", "bracketNumber"]) next.delete(key);
       if (subject?.entryId != null && subject.snapshotStatus !== "draft") next.set("entryId", String(subject.entryId));

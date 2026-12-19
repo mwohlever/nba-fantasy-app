@@ -112,13 +112,24 @@ export async function syncBracketCompetitionResults(competitionId: number, scori
   const recoveredScoring = pendingRecompute.size > 0;
   await recomputePending();
 
+  const captureHistory = async () => {
+    if (competition.sport_key !== "college_football" || competition.format_key !== "cfp") return;
+    try {
+      const { captureProbabilityHistory } = await import("./probabilityHistory.server");
+      await captureProbabilityHistory(competitionId);
+    } catch {
+      console.warn("Bracket probability history capture will retry on the next sync.");
+    }
+  };
+
   if (scoringOnly || competition.instance_key?.startsWith("test-")) {
+    await captureHistory();
     return { promoted: 0, liveUpdated: 0, skipped: 0, conflicts: 0, frozen, unsupported: false };
   }
 
   const events = recoveredScoring && games.every((game) => game.status === "final") ? [] : await fetchBracketPostseasonEvents({
     season: competition.season, sportKey: competition.sport_key, formatKey: competition.format_key,
-  });
+  }).catch(async (error) => { await captureHistory(); throw error; });
   const eventCounts = new Map<string, number>();
   for (const event of events) eventCounts.set(event.espnEventId, (eventCounts.get(event.espnEventId) ?? 0) + 1);
   const eventById = new Map(events.map((event) => [event.espnEventId, event]));
@@ -202,5 +213,6 @@ export async function syncBracketCompetitionResults(competitionId: number, scori
   }
 
   await recomputePending();
+  await captureHistory();
   return { promoted, liveUpdated, skipped, conflicts, frozen, unsupported: false };
 }

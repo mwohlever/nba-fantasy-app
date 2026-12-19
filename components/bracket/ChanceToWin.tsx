@@ -6,8 +6,20 @@ import type { InsightsOverview } from "@/lib/bracket/insightsOverview";
 import { probabilityPercent, unavailableProbabilityMessage, type ContestProbability } from "@/lib/bracket/probabilityPresentation";
 import { implicationTeamName } from "@/lib/bracket/implicationCopy";
 
-const colors = ["#38bdf8", "#fb923c", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#f87171", "#22d3ee", "#a3e635", "#818cf8", "#2dd4bf", "#e879f9", "#fbbf24", "#60a5fa"];
-const colorAt = (index: number) => colors[index] ?? `hsl(${Math.round(index * 137.508) % 360} 70% 60%)`;
+import ProbabilityHistoryChart from "./ProbabilityHistoryChart";
+import { probabilityColor as colorAt } from "@/lib/bracket/probabilityPresentation";
+
+export function raceStatus(outlook: string | null) {
+  switch (outlook) {
+    case "Out of first-place contention": return { text: "Eliminated from first", color: "text-slate-400" };
+    case "First place secured": return { text: "First secured", color: "text-emerald-200" };
+    case "At least a share of first on points": return { text: "At least a share on points", color: "text-emerald-200" };
+    case "Can still tie for first on points": return { text: "Needs a points tie", color: "text-amber-200" };
+    case "Still in contention for first": return { text: "In contention", color: "text-sky-200" };
+    default: return { text: outlook, color: "text-slate-300" };
+  }
+}
+
 
 export default function ChanceToWin({ probability, competition }: {
   probability: ContestProbability;
@@ -16,7 +28,7 @@ export default function ChanceToWin({ probability, competition }: {
   const [featured, setFeatured] = useState<number | null>(null);
   const { forecast } = probability;
   if (forecast.status === "unavailable") return <section aria-label="Chance to Win" className="rounded-2xl border border-slate-700 bg-slate-900 p-4">
-    <h2 className="text-lg font-black">Chance to Win</h2><p className="mt-1 text-sm text-slate-300">{unavailableProbabilityMessage(forecast.reason)}</p>
+    <h2 className="text-lg font-black">Chance to Win</h2><p className="mt-1 text-sm text-slate-300">{unavailableProbabilityMessage(forecast.reason)}</p><ProbabilityHistoryChart probability={probability} featured={featured ?? probability.defaultEntryId} onFeatured={setFeatured} />
   </section>;
   // The color order depends only on stable frozen entry IDs, never forecast or rank order.
   const stable = [...forecast.entries].sort((a, b) => a.entryId - b.entryId);
@@ -69,6 +81,7 @@ export default function ChanceToWin({ probability, competition }: {
           const path = competition.paths.find((row) => row.entryId === entry.entryId);
           const isSelected = selected.entryId === entry.entryId;
           const eliminated = race?.eliminated ?? false;
+          const status = raceStatus(race?.outlook ?? null);
           const beneficial = forecast.conditional.flatMap((game) => game.outcomes.flatMap((outcome) => {
             const conditional = outcome.entries.find((row) => row.entryId === entry.entryId);
             return conditional ? [{ gameId: game.gameId, teamId: outcome.teamId, chance: conditional.firstOrShared,
@@ -88,6 +101,7 @@ export default function ChanceToWin({ probability, competition }: {
                 <div><dt className="text-slate-400">Chance of 1st</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.firstOrShared)}</dd></div>
                 <div><dt className="text-slate-400">Expected share</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.expectedShare)}</dd></div>
               </dl>
+              {status.text && <p className={`font-semibold ${status.color}`}>{status.text}</p>}
               {race?.reason && <p>{race.reason}</p>}
               {!eliminated && race?.necessary.length ? <p>Needs {race.necessary.join(" and ")} to win to stay in contention.</p> : null}
               {!eliminated && path ? <p>One path to first on points: {path.winners.join(" → ")}.</p> : null}
@@ -102,5 +116,6 @@ export default function ChanceToWin({ probability, competition }: {
       <p className="mb-1">Team-strength ratings weight every legal remaining tournament outcome. Frozen picks, Group scoring and possible championship totals determine who finishes first.</p>
       <p>The chart divides shared victories equally among tied brackets, so expected shares total 100%. Each bracket’s chance of finishing first includes both outright and shared wins. The estimates use official results and pregame team ratings; mathematical elimination remains separate.</p>
     </ExpandableExplanation>
+    <ProbabilityHistoryChart probability={probability} featured={selected.entryId} onFeatured={setFeatured} />
   </section>;
 }

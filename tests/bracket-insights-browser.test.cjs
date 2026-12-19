@@ -59,6 +59,11 @@ test("simulator Insights exercises private, live, clinching, and final perspecti
     await panel.locator("details > summary").filter({ hasText: "Out of first-place contention" }).click();
     await panel.getByText(proof, { exact: true }).waitFor();
     await panel.getByRole("button", { name: "Competition", exact: true }).click();
+    const consolidated = panel.getByRole("list", { name: "Chance to Win participants" });
+    await consolidated.waitFor();
+    await consolidated.getByRole("listitem").filter({ hasText: "Alex" }).locator("summary").click();
+    await consolidated.getByText(proof, { exact: true }).waitFor();
+    await page.getByLabel("Simulation probability ratings").selectOption("missing");
     const race = panel.getByRole("list", { name: "Race for first participants" });
     await race.waitFor();
     const alex = race.getByRole("listitem").filter({ hasText: "Alex" });
@@ -73,6 +78,7 @@ test("simulator Insights exercises private, live, clinching, and final perspecti
     assert.equal(await race.locator("details[open]").count(), 2);
     await alex.locator("summary").click();
     assert.equal(await race.locator("details[open]").count(), 1);
+    await page.getByLabel("Simulation probability ratings").selectOption("available");
     await experience.selectOption("game");
     const outlook = page.getByRole("region", { name: "Group outlook" });
     await outlook.waitFor();
@@ -126,7 +132,7 @@ test("contest Insights has five mobile tabs and keeps selected bracket in Game C
           contestId, groupId, subjects: competition ? [] : subjects, subject: competition ? null : subjects[Number(url.searchParams.get("entryId") ?? 1) - 1],
           poolState: "available", readiness: "available", contestLock: { locked: true },
           participant: competition ? null : { guide: [{ gameId: "r1-1", teams: ["A", "B"], round: "first_round", status: "scheduled", original: "A", originalInMatchup: true, interests: [] }], finalists: [] },
-          competition: competition ? { total: 2, stories: [], champions: [{ team: "Georgia", count: 2 }], paths: [], clinched: [] } : null,
+          competition: competition ? { total: 2, hasResults: true, eliminated: 1, contenders: 1, race: [{ entryId: 1, label: "Alex", eliminated: true, outlook: "Out of first-place contention", reason: "Nico would finish ahead in every remaining outcome.", necessary: [] }, { entryId: 2, label: "Nico", eliminated: false, outlook: "Still in contention for first", reason: null, necessary: [] }], stories: [], champions: [{ team: "Georgia", count: 2 }], paths: [], clinched: [] } : null,
           probability: { defaultEntryId: 1, resultsVersion: "fixture", teamNames: {}, participants: [{ entryId: 1, label: "Alex" }, { entryId: 2, label: "Nico" }],
             forecast: { status: "available", paths: 2, modelVersion: "fixture", observedAt: "2026-12-19T01:00:00Z", conditional: [], entries: [
               { entryId: 1, outright: 0.3, shared: 0.2, firstOrShared: 0.5, expectedShare: 0.4 },
@@ -139,6 +145,9 @@ test("contest Insights has five mobile tabs and keeps selected bracket in Game C
     await page.goto(`${base}/bracket-challenge/${contestId}/insights`);
     const panel = page.getByRole("region", { name: "Bracket Insights" });
     const nav = page.locator(".app-mobile-bottom-nav");
+    await panel.getByRole("button", { name: "Competition", exact: true }).waitFor();
+    await panel.getByRole("heading", { name: "Championship picks" }).waitFor();
+    await panel.getByRole("button", { name: "By Participant", exact: true }).click();
     await panel.getByLabel("Viewing bracket").selectOption("entry:2");
     const link = panel.getByRole("link", { name: /Game implications/ });
     await page.waitForURL(/entryId=2/);
@@ -157,6 +166,9 @@ test("contest Insights has five mobile tabs and keeps selected bracket in Game C
     await panel.getByRole("heading", { name: "Championship picks" }).waitFor();
     const chance = panel.getByRole("region", { name: "Chance to Win" });
     await chance.waitFor();
+    assert.equal(await panel.getByRole("heading", { name: "The race for first" }).count(), 0);
+    await chance.getByRole("list", { name: "Chance to Win participants" }).locator("summary").filter({ hasText: "Alex" }).click();
+    await chance.getByText("Nico would finish ahead in every remaining outcome.").waitFor();
     assert.match(await chance.locator("[aria-live]").innerText(), /Alex/);
     await chance.getByRole("list", { name: "Chance to Win participants" }).locator("summary").filter({ hasText: "Nico" }).click();
     assert.match(await chance.locator("[aria-live]").innerText(), /Nico/);
