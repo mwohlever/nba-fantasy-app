@@ -159,7 +159,7 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     };
   }) : null;
   if (locked && frozenEntries && (request.overview || game) && !request.watch) {
-    const conditionalIds = game ? [game.gameKey] : request.overview === "competition" ? topology.games.map((node) => node.id) : [];
+    const conditionalIds = game ? [game.gameKey] : topology.games.map((node) => node.id);
     const forecast = await getContestProbability(detail, topology, results, frozenEntries, officialTotal, conditionalIds);
     result.probability = contestProbabilityPresentation(forecast, allSubjects, result.freshness.resultsVersion, result.teamNames);
     result.probability.history = await readProbabilityHistory(contestId, frozenEntries.map((entry) => entry.id));

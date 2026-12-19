@@ -2,7 +2,10 @@ import { probabilityPercent as percent } from "./probabilityPresentation";
 import type { ProbabilityResult } from "./competitionProbability";
 import { implicationTeamName } from "./implicationCopy";
 
-export type ProbabilityMetrics = Extract<ProbabilityResult, { status: "available" }>["entries"];
+export type ProbabilityMetrics = Pick<Extract<ProbabilityResult, { status: "available" }>["entries"][number], "entryId" | "outright" | "shared" | "expectedShare" | "firstOrShared">[];
+export function firstPlaceHistoryMetrics(entries: ProbabilityMetrics): ProbabilityMetrics {
+  return entries.map(({ entryId, outright, shared, expectedShare, firstOrShared }) => ({ entryId, outright, shared, expectedShare, firstOrShared }));
+}
 export type ProbabilityResultState = Record<string, { winner: string; score: Record<string, unknown> | null; round?: string; roundSize?: number }>;
 export type ProbabilityHistoryPoint = {
   eventId: number;

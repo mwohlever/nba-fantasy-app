@@ -48,3 +48,42 @@ export function unavailableProbabilityMessage(reason: Extract<ProbabilityResult,
 
 const colors = ["#38bdf8", "#fb923c", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#f87171", "#22d3ee", "#a3e635", "#818cf8", "#2dd4bf", "#e879f9", "#fbbf24", "#60a5fa"];
 export const probabilityColor = (index: number) => colors[index] ?? `hsl(${Math.round(index * 137.508) % 360} 70% 60%)`;
+
+export type PlacementMetric = "firstOrShared" | "top2" | "top3";
+export const placementLabel: Record<PlacementMetric, string> = { firstOrShared: "1st", top2: "Top 2", top3: "Top 3" };
+export const placementPhrase: Record<PlacementMetric, string> = { firstOrShared: "1st", top2: "a top-two finish", top3: "a top-three finish" };
+
+/** Only the exact scenario result can establish elimination. A small or zero
+ * weighted first-place estimate alone never switches the participant's focus. */
+export function placementFocus(entry: import("./competitionProbability").EntryProbability, eliminated: boolean): PlacementMetric | null {
+  if (!eliminated) return "firstOrShared";
+  if (typeof entry.top2 === "number" && entry.top2 > 0) return "top2";
+  if (typeof entry.top3 === "number" && entry.top3 > 0) return "top3";
+  return null;
+}
+
+export function conditionalPlacementSwing(forecast: ProbabilityResult | undefined, entryId: number | null, gameId: string, eliminated: boolean) {
+  if (forecast?.status !== "available" || entryId === null) return null;
+  const entry = forecast.entries.find((row) => row.entryId === entryId);
+  const focus = entry && placementFocus(entry, eliminated);
+  if (!entry || !focus) return null;
+  const outcomes = forecast.conditional.find((game) => game.gameId === gameId)?.outcomes;
+  function swingFor(metric: PlacementMetric) {
+    const current = entry?.[metric];
+    if (typeof current !== "number" || current <= 0 && eliminated) return null;
+    const chances = outcomes?.flatMap((outcome) => {
+      const chance = outcome.entries.find((row) => row.entryId === entryId)?.[metric];
+      return typeof chance === "number" ? [{ teamId: outcome.teamId, chance }] : [];
+    }).sort((a,b) => b.chance-a.chance);
+    if (chances?.length !== 2) return null;
+    return { metric, current, better: chances[0], worse: chances[1], swing: chances[0].chance-chances[1].chance };
+  }
+  const primary = swingFor(focus);
+  // If second place is technically possible but this game barely affects it,
+  // a substantial third-place swing is a more useful rooting interest.
+  if (eliminated && focus === "top2" && (primary?.swing ?? 0) < .08) {
+    const third = swingFor("top3");
+    if (third && third.swing > (primary?.swing ?? 0)) return third;
+  }
+  return primary;
+}

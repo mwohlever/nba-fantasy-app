@@ -9,7 +9,7 @@ import { effectiveBracketLockAt, shouldFreezeBracketEntry } from "./lifecycle";
 import { bracketScoringPending } from "./resultReadiness";
 import { officialChampionshipTotal } from "./ranking";
 import { cfpMatchupVenue, probabilitySnapshotFresh, type ProbabilitySnapshot } from "./probabilityModel";
-import type { ProbabilityHistoryPoint, ProbabilityMetrics, ProbabilityResultState } from "./probabilityHistory";
+import { firstPlaceHistoryMetrics, type ProbabilityHistoryPoint, type ProbabilityMetrics, type ProbabilityResultState } from "./probabilityHistory";
 
 export type HistoricalReconstruction = {
   asOf: string;
@@ -117,7 +117,7 @@ export async function captureProbabilityHistory(competitionId: number) {
       const provenance = !previous ? "baseline" : refreshing ? "rating_refresh" : input && Date.parse(input.observedAt) <= Date.parse(event.observed_at) ? "archived_ratings" : "recorded";
       const saved = await supabaseAdmin.from("bracket_probability_history").upsert({
         contest_id: contest.id, event_id: event.id, input_key: inputKey, provenance, rating_inputs: input, model_version: forecast.modelVersion ?? input?.modelVersion ?? null,
-        metrics: forecast.entries,
+        metrics: firstPlaceHistoryMetrics(forecast.entries),
       }, { onConflict: "contest_id,event_id,input_key", ignoreDuplicates: true });
       if (saved.error) throw saved.error;
       archived = input;

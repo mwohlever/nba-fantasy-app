@@ -5,6 +5,8 @@ import ExpandableExplanation from "./ExpandableExplanation";
 import type { InsightsOverview } from "@/lib/bracket/insightsOverview";
 import { probabilityPercent, unavailableProbabilityMessage, type ContestProbability } from "@/lib/bracket/probabilityPresentation";
 import { implicationTeamName } from "@/lib/bracket/implicationCopy";
+import PlacementProbabilityBars from "./PlacementProbabilityBars";
+import { conditionalPlacementSwing, placementPhrase } from "@/lib/bracket/probabilityPresentation";
 
 import ProbabilityHistoryChart from "./ProbabilityHistoryChart";
 import { probabilityColor as colorAt } from "@/lib/bracket/probabilityPresentation";
@@ -82,11 +84,10 @@ export default function ChanceToWin({ probability, competition }: {
           const isSelected = selected.entryId === entry.entryId;
           const eliminated = race?.eliminated ?? false;
           const status = raceStatus(race?.outlook ?? null);
-          const beneficial = forecast.conditional.flatMap((game) => game.outcomes.flatMap((outcome) => {
-            const conditional = outcome.entries.find((row) => row.entryId === entry.entryId);
-            return conditional ? [{ gameId: game.gameId, teamId: outcome.teamId, chance: conditional.firstOrShared,
-              delta: conditional.firstOrShared - entry.firstOrShared }] : [];
-          })).sort((a, b) => b.delta - a.delta)[0];
+          const beneficial = forecast.conditional.flatMap((game) => {
+            const placement = conditionalPlacementSwing(forecast, entry.entryId, game.gameId, eliminated);
+            return placement ? [{ ...placement.better, metric: placement.metric, delta: placement.better.chance - placement.current }] : [];
+          }).sort((a,b) => b.delta - a.delta)[0];
           return <li key={entry.entryId} className={isSelected ? "bg-slate-800/50 rounded-md px-1" : "px-1"}>
             <ExpandableExplanation onSummaryClick={() => setFeatured(entry.entryId)} rowClassName="py-1.5" detailClassName="pl-5 space-y-2 text-slate-300" summary={
               <span className="flex min-w-0 items-center gap-2 text-sm">
@@ -101,11 +102,12 @@ export default function ChanceToWin({ probability, competition }: {
                 <div><dt className="text-slate-400">Chance of 1st</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.firstOrShared)}</dd></div>
                 <div><dt className="text-slate-400">Expected share</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.expectedShare)}</dd></div>
               </dl>
+              <PlacementProbabilityBars entry={entry} />
               {status.text && <p className={`font-semibold ${status.color}`}>{status.text}</p>}
               {race?.reason && <p>{race.reason}</p>}
               {!eliminated && race?.necessary.length ? <p>Needs {race.necessary.join(" and ")} to win to stay in contention.</p> : null}
               {!eliminated && path ? <p>One path to first on points: {path.winners.join(" → ")}.</p> : null}
-              {!eliminated && !race?.necessary.length && beneficial && beneficial.delta >= 0.01 ? <p>A {implicationTeamName(probability.teamNames, beneficial.teamId)} win would raise the estimated chance of 1st to {probabilityPercent(beneficial.chance)}.</p> : null}
+              {!race?.necessary.length && beneficial && beneficial.delta >= 0.01 ? <p>A {implicationTeamName(probability.teamNames, beneficial.teamId)} win would raise the estimated chance of {placementPhrase[beneficial.metric]} to {probabilityPercent(beneficial.chance)}.</p> : null}
             </ExpandableExplanation>
           </li>;
         })}
@@ -114,7 +116,7 @@ export default function ChanceToWin({ probability, competition }: {
     <ExpandableExplanation className="mt-2 border-t border-slate-700" rowClassName="text-xs font-semibold text-slate-400" detailClassName="text-xs text-slate-300"
       summary="How these estimates work">
       <p className="mb-1">Team-strength ratings weight every legal remaining tournament outcome. Frozen picks, Group scoring and possible championship totals determine who finishes first.</p>
-      <p>The chart divides shared victories equally among tied brackets, so expected shares total 100%. Each bracket’s chance of finishing first includes both outright and shared wins. The estimates use official results and pregame team ratings; mathematical elimination remains separate.</p>
+      <p>The chart divides shared victories equally among tied brackets, so expected shares total 100%. Each bracket’s chance of finishing first includes both outright and shared wins. Top 2 and Top 3 include higher finishes and shared ranks. The estimates use official results and pregame team ratings; mathematical elimination remains separate.</p>
     </ExpandableExplanation>
     <ProbabilityHistoryChart probability={probability} featured={selected.entryId} onFeatured={setFeatured} />
   </section>;

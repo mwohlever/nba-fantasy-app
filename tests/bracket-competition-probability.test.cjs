@@ -52,7 +52,7 @@ test("exact weighted tournament matches independent brute force canonical scorin
   assert.equal(result.status, "available");
   assert.equal(result.paths, 2048);
   near(shares(result), 1);
-  const results = {}, counts = entries.map(() => ({ outright: 0, shared: 0, expectedShare: 0 }));
+  const results = {}, counts = entries.map(() => ({ outright: 0, shared: 0, expectedShare: 0, top2: 0, top3: 0 }));
   const games = sim.simulationTopology.games;
   function visit(index, weight) {
     if (index === games.length) {
@@ -62,8 +62,14 @@ test("exact weighted tournament matches independent brute force canonical scorin
       // Independent integer enumeration; all predictions <= 68, so total 100
       // and above rank identically. Use exact tail mass.
       for (let total = 1; total <= 100; total++) {
-        const first = rankBracketEntries(scored, total, e => ({ points: e.points, frozenPrediction: e.frozenPrediction, rules: e.rulesSnapshot }), (a,b) => a.id - b.id).filter(r => r.rank === 1);
+        const ranked = rankBracketEntries(scored, total, e => ({ points: e.points, frozenPrediction: e.frozenPrediction, rules: e.rulesSnapshot }), (a,b) => a.id - b.id);
+        const first = ranked.filter(r => r.rank === 1);
         const mass = weight * distribution.mass(total, total === 100 ? Infinity : total);
+        for (const { row, rank } of ranked) {
+          const c = counts[entries.findIndex(e => e.id === row.id)];
+          if (rank <= 2) c.top2 += mass;
+          if (rank <= 3) c.top3 += mass;
+        }
         for (const { row } of first) {
           const c = counts[entries.findIndex(e => e.id === row.id)];
           c[first.length === 1 ? "outright" : "shared"] += mass;
@@ -78,7 +84,7 @@ test("exact weighted tournament matches independent brute force canonical scorin
     delete results[game.id];
   }
   visit(0, 1);
-  for (const [i, row] of result.entries.entries()) for (const key of ["outright", "shared", "expectedShare"]) near(row[key], counts[i][key]);
+  for (const [i, row] of result.entries.entries()) for (const key of ["outright", "shared", "expectedShare", "top2", "top3"]) near(row[key], counts[i][key]);
 });
 
 test("conditioning on official winner reproduces the prior conditional outlook; live state cannot change it", () => {
@@ -88,11 +94,11 @@ test("conditioning on official winner reproduces the prior conditional outlook; 
   near(conditional.outcomes.reduce((sum, row) => sum + row.probability, 0), 1);
   for (const branch of conditional.outcomes) {
     const after = run(sim.transitionSimulation(state, conditional.gameId, "official_final", branch.teamId));
-    for (const entry of after.entries) near(entry.expectedShare, branch.entries.find(row => row.entryId === entry.entryId).expectedShare);
+    for (const entry of after.entries) for (const key of ["expectedShare", "firstOrShared", "top2", "top3"]) near(entry[key], branch.entries.find(row => row.entryId === entry.entryId)[key]);
     assert.equal(after.paths, 1024);
   }
   for (const phase of ["live", "provider_final"]) assert.deepEqual(run(sim.transitionSimulation(state, "r1-1", phase, team(8))), before);
-  for (const row of before.entries) near(row.expectedShare, conditional.outcomes.reduce((sum, b) => sum + b.probability * b.entries.find(e => e.entryId === row.entryId).expectedShare, 0));
+  for (const row of before.entries) for (const key of ["expectedShare", "firstOrShared", "top2", "top3"]) near(row[key], conditional.outcomes.reduce((sum, b) => sum + b.probability * b.entries.find(e => e.entryId === row.entryId)[key], 0));
 });
 
 test("shared wins, missing and zero predictions, and official score corrections use canonical ranking", () => {
@@ -179,4 +185,73 @@ test("Games to Watch uses conditional probability swings only after lock and fal
   for (const games of [sim.simulationWatch(state,6,true).games, sim.simulationWatch(state,6,false,"stale").games])
     assert.ok(games.every(game => !game.explanation.includes("estimated")));
   assert.ok(current.every(game => game.gameId.startsWith("r1-")));
+});
+
+test("cumulative positions use competition ranks, including skipped ranks after ties and lower-position tiebreakers", () => {
+  const initial = sim.loadSimulationPreset("probability-shared").state;
+  const finals = sim.transitionSimulation(initial, "champ", "official_final", team(2));
+  const tied = run(finals, { officialTotal: 59, snapshot: null });
+  assert.deepEqual(tied.entries.map(e => [e.firstOrShared,e.top2,e.top3]), [[1,1,1],[1,1,1],[1,1,1],[0,0,0]]);
+  const entries = sim.simulationEntriesFor(initial);
+  entries[0].rules = { ...entries[0].rules, championship: entries[0].rules.championship + 10 };
+  const lowerTie = run(finals, { entries, officialTotal: 59, snapshot: null });
+  assert.deepEqual(lowerTie.entries.map(e => [e.firstOrShared,e.top2,e.top3]), [[1,1,1],[0,1,1],[0,1,1],[0,0,0]]);
+  const corrected = run(finals, { entries, officialTotal: 68, snapshot: null });
+  assert.deepEqual(corrected.entries.map(e => [e.firstOrShared,e.top2,e.top3]), [[1,1,1],[0,0,1],[0,1,1],[0,0,0]]);
+  const pending = run(finals, { entries, officialTotal: null, snapshot: null });
+  assert.equal(pending.status,"available");
+  assert.equal(pending.entries[0].firstOrShared,1);
+  assert.equal(pending.entries[1].top2,null);
+  assert.equal(pending.entries[2].top2,null);
+});
+
+test("remaining placement estimates are cumulative, give eliminated entrants useful stakes and never fabricate a top-three path", () => {
+  const {conditionalPlacementSwing,placementFocus}=require("../lib/bracket/probabilityPresentation.ts");
+  for (const [preset,id,metric] of [["probability-placement-top3",2,"top3"],["probability-placement-top2",4,"top2"],["probability-placement-out",6,null]]) {
+    const fixture=sim.loadSimulationPreset(preset);
+    const view=sim.simulationInsights(fixture.state,id,false,"participant");
+    assert.equal(view.participant.outlook,"Out of first-place contention");
+    const forecast=view.probability.forecast;
+    assert.equal(forecast.status,"available");
+    const subject=forecast.entries.find(e=>e.entryId===id);
+    assert.equal(subject.firstOrShared,0);
+    assert.equal(placementFocus(subject,true),metric);
+    for(const entry of [...forecast.entries,...forecast.conditional.flatMap(g=>g.outcomes.flatMap(outcome=>outcome.entries))]) {
+      assert.ok(entry.firstOrShared>=0 && entry.firstOrShared<=entry.top2 && entry.top2<=entry.top3 && entry.top3<=1);
+    }
+    if(metric) {
+      const swing=conditionalPlacementSwing(forecast,id,fixture.gameId,true);
+      assert.equal(swing.metric,metric);
+      assert.ok(swing.swing>=.08);
+      assert.ok(view.participant.guide.some(g=>g.preferred?.reason.includes(metric==="top2"?"top-two finish":"top-three finish")));
+      assert.ok(sim.simulationWatch(fixture.state,id,false).games.some(g=>g.explanation.includes(metric==="top2"?"top-two finish":"top-three finish")));
+    } else {
+      assert.equal(subject.top3,0);
+      assert.ok(view.participant.bestRank>3);
+      assert.ok(sim.simulationWatch(fixture.state,id,false).games.every(g=>!g.explanation.includes("chance of a top-")));
+    }
+    assert.equal(sim.simulationInsights(fixture.state,id,true,"participant").probability,undefined);
+  }
+});
+
+test("nonadjacent championship predictions affect second and third place across the full score distribution", () => {
+  const {state}=sim.loadSimulationPreset("probability-shared");
+  const template=sim.simulationEntriesFor(state)[0];
+  const entries=[0,12,37,49,100,null].map((frozenPrediction,index)=>({...template,id:index+1,frozenPrediction}));
+  const forecast=run(state,{entries});
+  assert.equal(forecast.status,"available");
+  const teams=resolveBracketGame(sim.simulationTopology,"champ",state.results).teamIds;
+  const distribution=championshipScoreDistribution(snapshot,teams);
+  const counts=entries.map(()=>({firstOrShared:0,top2:0,top3:0}));
+  for(let total=1;total<=1000;total++){
+    const mass=distribution.mass(total,total===1000?Infinity:total);
+    const ranked=rankBracketEntries(entries,total,entry=>({points:0,frozenPrediction:entry.frozenPrediction,rules:entry.rulesSnapshot}),(a,b)=>a.id-b.id);
+    for(const {row,rank} of ranked){
+      const count=counts[row.id-1];
+      if(rank===1)count.firstOrShared+=mass;
+      if(rank<=2)count.top2+=mass;
+      if(rank<=3)count.top3+=mass;
+    }
+  }
+  for(const [index,entry] of forecast.entries.entries())for(const metric of ["firstOrShared","top2","top3"])near(entry[metric],counts[index][metric]);
 });

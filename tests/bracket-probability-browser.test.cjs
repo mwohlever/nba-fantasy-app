@@ -177,3 +177,53 @@ test("history chart shows eleven participants, corrections, stale data and priva
     }
   } finally { await browser.close(); }
 });
+
+test("eliminated brackets see cumulative finishing chances, relevant conditional cards and scoring fallback", {
+  skip: !(modulePath && base) && "Set Chromium and Dev URL", timeout: 120000,
+}, async () => {
+  const browser = await require(modulePath).chromium.launch({ executablePath: process.env.BRACKET_CHROMIUM_PATH });
+  try {
+    for(const width of [320,390,1024]){
+      const page = await browser.newPage({viewport:{width,height:844},isMobile:width<640,hasTouch:width<640});
+      await page.route("**/*", async route=>{
+        if(new URL(route.request().url()).origin!==new URL(base).origin)return route.abort();
+        if(new URL(route.request().url()).pathname.startsWith("/api/"))return route.fulfill({json:{}});
+        return route.continue();
+      });
+      await page.goto(base+"/dev/cfp-simulation");
+      await page.getByLabel("Simulation scenario").selectOption("probability-placement-top3");
+      const list=page.getByRole("list",{name:"Chance to Win participants"});
+      const row=list.locator("details").filter({has:page.locator("summary").getByText("Jordan",{exact:true})});
+      const bars=row.locator('[aria-label="Finishing position probabilities"]');
+      await row.locator("summary").waitFor();
+      assert.equal(await bars.isVisible(),false);
+      await row.locator("summary").click();
+      await bars.waitFor();
+      assert.match(await bars.innerText(),/1st\s+0%/);
+      assert.match(await bars.innerText(),/Top 2\s+0%/);
+      assert.match(await bars.innerText(),/Top 3\s+17\.3%/);
+      await page.getByRole("button",{name:"By Participant",exact:true}).click();
+      await page.getByRole("heading",{name:"Bracket outlook"}).waitFor();
+      await page.getByText(/a top-three finish/).first().waitFor();
+      assert.match(await page.locator('[aria-label="Finishing position probabilities"]').innerText(),/Top 3\s+17\.3%/);
+      await page.getByLabel("Simulation experience").selectOption("game");
+      await page.getByLabel("Current chance of Top 3").waitFor();
+      assert.equal(await page.getByLabel("Conditional chance of Top 3").count(),2);
+      assert.ok(await page.getByText(/estimated .* chance of a top-three finish/).count()>0);
+      await page.getByLabel("Simulation scenario").selectOption("probability-placement-top2");
+      await page.getByLabel("Simulation experience").selectOption("game");
+      await page.getByLabel("Current chance of Top 2").waitFor();
+      assert.equal(await page.getByLabel("Conditional chance of Top 2").count(),2);
+      await page.getByLabel("Simulation scenario").selectOption("probability-placement-out");
+      await page.getByLabel("Simulation experience").selectOption("game");
+      await page.getByText(/Best possible finish on points:/).waitFor();
+      assert.equal(await page.getByLabel(/Current chance of/).count(),0);
+      await page.getByLabel("Simulation experience").selectOption("participant");
+      assert.match(await page.locator('[aria-label="Finishing position probabilities"]').innerText(),/Top 3\s+0%/);
+      await page.getByLabel("Simulation contest lock").selectOption("before");
+      assert.equal(await page.locator('[aria-label="Finishing position probabilities"]').count(),0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.close();
+    }
+  }finally{await browser.close();}
+});

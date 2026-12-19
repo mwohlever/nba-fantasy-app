@@ -8,6 +8,7 @@ const { createClient } = require("@supabase/supabase-js");
 require.extensions[".ts"] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename,"utf8"),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText, filename);
+const { firstPlaceHistoryMetrics } = require("../../lib/bracket/probabilityHistory.ts");
 const { analyzeCompetitionProbability } = require("../../lib/bracket/competitionProbability.ts");
 const { probabilityModelVersion, cfpMatchupVenue } = require("../../lib/bracket/probabilityModel.ts");
 const { bracketTopologyFromRows } = require("../../lib/bracket/persistence.ts");
@@ -112,7 +113,7 @@ async function main() {
       assert(forecast.status==="available",`Historical calculation unavailable at stage ${sequence}`);
       assert(forecast.entries.length===entries.length&&Math.abs(forecast.entries.reduce((sum,e)=>sum+e.expectedShare,0)-1)<1e-9,`Invalid probability mass at stage ${sequence}`);
       return {contest_id:contest.id,event_id:anchor?.id,input_key:`reconstructed:${sequence}:${ratingKey}`,provenance:"archived_ratings",model_version:probabilityModelVersion,
-        rating_inputs:{...snapshot,reconstruction:{...frame,sequence,ratingKey}},metrics:forecast.entries};
+        rating_inputs:{...snapshot,reconstruction:{...frame,sequence,ratingKey}},metrics:firstPlaceHistoryMetrics(forecast.entries)};
     });
     console.log(JSON.stringify({contestId:contest.id,entries:entries.length,stages:frames.map(f=>({asOf:f.asOf,completed:Object.keys(f.resultState).length})),mode:apply?"append":"read-only"}));
     if(apply){

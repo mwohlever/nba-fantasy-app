@@ -100,6 +100,7 @@ test("leased history worker handles retries, scoring readiness, rating refreshes
   const a=await readProbabilityHistory("a",entries.map(entry=>entry.id));
   const b=await readProbabilityHistory("b",entries.map(entry=>entry.id+10));
   assert.equal(a.length,4);assert.equal(b.length,4);
+  assert.ok(a.every(point=>point.entries.every(entry=>!Object.hasOwn(entry,"top2")&&!Object.hasOwn(entry,"top3"))));
   assert.equal(a.at(-1).provenance,"rating_refresh");
   assert.deepEqual(await readProbabilityHistory("a",entries.map(entry=>entry.id+10)),[]);
   const anchor=db.bracket_probability_history.find(row=>row.contest_id==="a");

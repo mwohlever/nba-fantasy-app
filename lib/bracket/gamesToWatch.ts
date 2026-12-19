@@ -1,4 +1,4 @@
-import { probabilityPercent } from "./probabilityPresentation";
+import { conditionalPlacementSwing, placementPhrase, probabilityPercent } from "./probabilityPresentation";
 import { implicationTeamName, pointLabel, possiblePoints } from "./implicationCopy";
 import type { BracketGameCenterMatchup } from "./gameCenter";
 import type { ImplicationsResponse, ImplicationSubject } from "./gameImplications.server";
@@ -49,6 +49,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     if (!story) return [];
     const exact = groupAvailable ? competitionStory(response) : null;
     const branches = exact ? response.competitionScenarios?.comparison?.outcomes ?? [] : [];
+    const eliminated = groupAvailable && response.competitionScenarios?.current.entries.find((row) => row.entryId === subject.entryId)?.eliminated === true;
     const own = subject.isAccountOwner;
     const possessive = own ? "Your" : `${subject.entrantName}’s`;
     const current = analysis.entryStates.find((entry) => entry.isSubject);
@@ -71,7 +72,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     let headline = "";
     let explanation = "";
     let probabilityStory = false;
-    if (exact?.tiebreakerDecisive) {
+    if (!eliminated && exact?.tiebreakerDecisive) {
       priority = 100;
       headline = exact.headline!;
       explanation = "Either winner can leave first place tied on bracket points. The closest combined-score prediction can break the tie.";
@@ -91,7 +92,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
       priority = 85;
       headline = `${possessive} championship pick is on the line.`;
       explanation = `A loss by ${name(path.teamId)} would cost this bracket ${possiblePoints(path.immediatePointsIfWinner, path.currentFuturePoints)}.`;
-    } else if (exact && branches.some((branch) => branch.entries.some((entry) => entry.entryId !== subject.entryId &&
+    } else if (!eliminated && exact && branches.some((branch) => branch.entries.some((entry) => entry.entryId !== subject.entryId &&
       (entry.newlyEliminated || entry.newlyClinchedOutright)))) {
       priority = 80;
       headline = exact.headline ?? "First place could change hands here.";
@@ -105,7 +106,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     } else if (groupAvailable && picked && (current?.earned ?? 0) > 0) {
       const near = analysis.outcomes.find((outcome) => outcome.teamId === picked.teamId)?.rivals?.find((rival) => {
         const standing = analysis.entryStates.find((entry) => entry.entryId === rival.entryId);
-        return standing && standing.gamePick && standing.gamePick !== picked.teamId && !response.competitionScenarios?.current.entries.some((entry) => entry.entryId === rival.entryId && entry.eliminated) && rival.immediateDifference > 0 && Math.abs(standing.earned - (current?.earned ?? 0)) <= rival.immediateDifference;
+        return standing && standing.gamePick && standing.gamePick !== picked.teamId && (eliminated || !response.competitionScenarios?.current.entries.some((entry) => entry.entryId === rival.entryId && entry.eliminated)) && rival.immediateDifference > 0 && Math.abs(standing.earned - (current?.earned ?? 0)) <= rival.immediateDifference;
       });
       if (near) {
         priority = 70;
@@ -134,22 +135,29 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
         explanation = `A loss would cost ${rivalLabel} ${possiblePoints(rival.immediatePointsIfWinner, rival.currentFuturePoints)}, compared with ${possiblePoints(immediate, picked.currentFuturePoints)} for this bracket.`;
       }
     }
-    const forecast = groupAvailable ? response.probability?.forecast : undefined;
-    const conditional = forecast?.status === "available" ? forecast.conditional.find((item) => item.gameId === game.gameId) : undefined;
-    const chances = conditional?.outcomes.flatMap((outcome) => {
-      const entry = outcome.entries.find((row) => row.entryId === subject.entryId);
-      return entry ? [{ teamId: outcome.teamId, chance: entry.firstOrShared }] : [];
-    }).sort((left, right) => right.chance - left.chance);
-    const probabilitySwing = chances?.length === 2 ? chances[0].chance - chances[1].chance : 0;
-    if (chances?.length === 2 && probabilitySwing >= 0.08) {
-      const swing = probabilitySwing;
-      if (priority < 95) {
-        priority = Math.max(priority, 76 + Math.min(14, swing * 30));
-        probabilityStory = true;
-        headline = picked && picked.teamId !== chances[0].teamId
-          ? `${name(chances[0].teamId)} could help despite ${own ? "your" : possessive} original pick.`
-          : `A win by ${name(chances[0].teamId)} gives ${own ? "you" : subject.entrantName} a better shot at 1st.`;
-        explanation = `A win by ${name(chances[0].teamId)} would give this bracket an estimated ${probabilityPercent(chances[0].chance)} chance of 1st, compared with ${probabilityPercent(chances[1].chance)} after a win by ${name(chances[1].teamId)}.`;
+    const placement = conditionalPlacementSwing(groupAvailable ? response.probability?.forecast : undefined, subject.entryId, game.gameId, eliminated);
+    const probabilitySwing = placement?.swing ?? 0;
+    if (placement && probabilitySwing >= 0.08 && priority < 95) {
+      priority = Math.max(priority, 76 + Math.min(14, probabilitySwing * 30));
+      probabilityStory = true;
+      const target = placementPhrase[placement.metric];
+      headline = picked && picked.teamId !== placement.better.teamId
+        ? `${name(placement.better.teamId)} could help despite ${own ? "your" : possessive} original pick.`
+        : `A win by ${name(placement.better.teamId)} gives ${own ? "you" : subject.entrantName} a better shot at ${target}.`;
+      explanation = `A win by ${name(placement.better.teamId)} would give this bracket an estimated ${probabilityPercent(placement.better.chance)} chance of ${target}, compared with ${probabilityPercent(placement.worse.chance)} after a win by ${name(placement.worse.teamId)}.`;
+    }
+    if (!priority && eliminated && branches.length === 2) {
+      const bounds = branches.flatMap((branch) => {
+        const entry = branch.entries.find((row) => row.entryId === subject.entryId);
+        return entry ? [{ teamId: branch.teamId, best: entry.bestRank, worst: entry.worstRank }] : [];
+      }).sort((a,b) => a.best - b.best || a.worst - b.worst);
+      if (bounds.length === 2 && bounds[0].best <= bounds[1].best && bounds[0].worst <= bounds[1].worst &&
+        (bounds[1].best - bounds[0].best >= 2 || bounds[1].worst - bounds[0].worst >= 2)) {
+        priority = 65;
+        headline = `${name(bounds[0].teamId)} could help this bracket finish higher.`;
+        explanation = bounds[0].best < bounds[1].best
+          ? `A win keeps a finish as high as #${bounds[0].best} on points possible, versus #${bounds[1].best} with the other result.`
+          : `A win improves the lowest possible finish on points from #${bounds[1].worst} to #${bounds[0].worst}.`;
       }
     }
     if (!priority) return [];
@@ -157,7 +165,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     // State the current lead separately from the conditional stakes.
     if (status !== "scheduled" && story.highlightedTeamId) {
       const leader = name(story.highlightedTeamId);
-      const consequence = probabilityStory ? explanation : exact?.cards[story.highlightedTeamId] || explanation;
+      const consequence = probabilityStory || eliminated ? explanation : exact?.cards[story.highlightedTeamId] || explanation;
       explanation = `${status === "live" ? `The lead belongs to ${leader}` : `${leader} finished ahead`}.${consequence ? ` ${consequence}` : ""}`;
     }
     if (explanation === headline) explanation = "";

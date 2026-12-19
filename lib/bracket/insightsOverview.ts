@@ -9,13 +9,14 @@ import { rankBracketEntries } from "./ranking";
 import { scoreBracket } from "./scoring";
 import { orderedBracketGames, resolveBracketGame } from "./topology";
 import type { BracketResults, BracketTopology } from "./types";
+import { conditionalPlacementSwing, placementPhrase, probabilityPercent } from "./probabilityPresentation";
 
 export type InsightsPerspective = "participant" | "competition";
 export type InsightsGame = { gameId: string; scheduledAt: string | null; status: string };
 type Entry = ImplicationEntry & { id: number };
 type Standing = CompetitionScenarios["current"]["entries"][number];
 type OverviewInput = {
-  context: Pick<ImplicationsResponse, "poolState" | "contestLock" | "subjects" | "subject" | "teamNames">;
+  context: Pick<ImplicationsResponse, "poolState" | "contestLock" | "subjects" | "subject" | "teamNames" | "probability">;
   perspective: InsightsPerspective;
   topology: BracketTopology;
   results: BracketResults;
@@ -95,6 +96,7 @@ export function buildInsightsOverview({ context, perspective, topology, results,
     maximumPossible: selectedScore.pointsEarned + selectedScore.pointsStillAvailable,
     remaining: selectedScore.pointsStillAvailable,
     outlook: outlook(selectedStanding),
+    bestRank: selectedStanding?.bestRank ?? null,
     outlookReason: competitionStandingReason(selectedStanding, label),
     necessaryReason: necessaryWinnerReason(selectedStanding?.necessaryWinners, team),
     guide: upcoming.flatMap((game) => {
@@ -152,6 +154,15 @@ export function buildInsightsOverview({ context, perspective, topology, results,
         if (points > 0 && opposing.length >= 2 && opposing.length > matching && (deep || lateRound)) {
           groupNote = `Most of the Group went the other way. A win by ${team(original)} would earn this bracket ${pointLabel(points)} while ${opposing.length} opposing picks would miss.`;
           priority = Math.max(priority, 1);
+        }
+      }
+      if (selectedStanding?.eliminated) {
+        const placement = conditionalPlacementSwing(context.probability?.forecast, selected.id, game.gameId, true);
+        if (placement && placement.swing >= .08) {
+          const betterTeam = team(placement.better.teamId);
+          if (preferred && preferred.team !== betterTeam) groupNote = [groupNote, `On points, ${preferred.team}: ${preferred.reason}`].filter(Boolean).join(" ");
+          preferred = { team: betterTeam, reason: `A win would give this bracket an estimated ${probabilityPercent(placement.better.chance)} chance of ${placementPhrase[placement.metric]}, compared with ${probabilityPercent(placement.worse.chance)} if ${team(placement.worse.teamId)} wins.` };
+          priority = Math.max(priority, 3);
         }
       }
       if (!priority) return [];

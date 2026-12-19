@@ -3,6 +3,7 @@
 import Link from "next/link";
 import ExpandableExplanation from "./ExpandableExplanation";
 import ChanceToWin, { raceStatus } from "./ChanceToWin";
+import PlacementProbabilityBars from "./PlacementProbabilityBars";
 import { probabilityHistoryStories, probabilityHistoryMovers } from "@/lib/bracket/probabilityHistory";
 import { probabilityChange } from "@/lib/bracket/probabilityPresentation";
 import { probabilityPercent, unavailableProbabilityMessage } from "@/lib/bracket/probabilityPresentation";
@@ -89,7 +90,9 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             {participantChance && <div><dt className="text-slate-400">{probability?.forecast.status === "available" && probability.forecast.modelVersion === null ? "1st place" : "Estimated chance of 1st"}</dt><dd className="text-lg font-black tabular-nums text-sky-200">{probabilityPercent(participantChance.firstOrShared)}</dd>
               {participantChance.shared > 0 && <dd className="text-xs text-slate-300">{probabilityPercent(participantChance.outright)} outright · {probabilityPercent(participantChance.shared)} shared</dd>}</div>}
           </dl>
-          {participantMove && <p className="mt-2 text-xs text-slate-300">Last comparable result update: {probabilityPercent(participantMove.previous)} → {probabilityPercent(participantMove.current)} ({probabilityChange(participantMove.delta)}).</p>}
+          {participantChance && <div className="mt-3 border-t border-slate-700 pt-3"><PlacementProbabilityBars entry={participantChance} /></div>}
+          {participant.outlook === "Out of first-place contention" && participant.bestRank != null && <p className="mt-2 text-xs text-slate-300">Best possible finish on points: #{participant.bestRank}.</p>}
+          {participantMove && <p className="mt-2 text-xs text-slate-300">Last comparable chance of 1st update: {probabilityPercent(participantMove.previous)} → {probabilityPercent(participantMove.current)} ({probabilityChange(participantMove.delta)}).</p>}
           {probability?.forecast.status === "unavailable" && <p className="mt-2 text-xs text-slate-400">{unavailableProbabilityMessage(probability.forecast.reason)}</p>}
           {participant.outlook && <div className="mt-3 border-t border-slate-700">
             <ExpandableExplanation key={data.subject ? insightSubjectKey(data.subject) : "outlook"} summary={<span className="font-semibold text-sky-200">{participant.outlook}</span>} detailClassName="text-slate-300">

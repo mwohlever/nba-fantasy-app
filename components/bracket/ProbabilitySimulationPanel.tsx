@@ -52,6 +52,8 @@ export default function ProbabilitySimulationPanel({ state, gameId, contestLocke
               <span>Outright <strong className="block text-sm text-slate-100">{percent(entry.outright)}</strong></span>
               <span>Shared 1st <strong className="block text-sm text-slate-100">{percent(entry.shared)}</strong></span>
               <span>Chance of 1st <strong className="block text-sm text-slate-100">{percent(entry.firstOrShared)}</strong></span>
+              <span>Top 2 <strong className="block text-sm text-slate-100">{entry.top2 === null ? "—" : percent(entry.top2)}</strong></span>
+              <span>Top 3 <strong className="block text-sm text-slate-100">{entry.top3 === null ? "—" : percent(entry.top3)}</strong></span>
             </div>
           </div>;
         })}
