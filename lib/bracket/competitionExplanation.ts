@@ -48,12 +48,18 @@ export function eliminationEvidence(
   return evidence;
 }
 
+/** Presentation only: a points tie must still admit a sole winner after the
+ * championship tiebreaker to warrant this label. */
+export function canWinViaTiebreaker(row: Pick<Standing, "eliminated" | "onlyTieOnPoints" | "canWinOutright" | "tiebreakerCanDecideFirst"> | undefined) {
+  return Boolean(row && !row.eliminated && row.onlyTieOnPoints && row.canWinOutright && row.tiebreakerCanDecideFirst);
+}
+
 /** The same proof and tiebreaker wording serves every competition surface. */
 export function competitionStandingReason(row: Standing | undefined, label: (id: number) => string, conditional = false): string | null {
   if (!row) return null;
   if (!row.eliminated) {
-    if (row.onlyTieOnPoints && row.tiebreakerCanDecideFirst) return "Needs a tie on bracket points and a favorable championship total.";
-    if (row.onlyTieOnPoints && !row.canWinOutright) return "First place can only be shared.";
+    if (canWinViaTiebreaker(row)) return "Cannot finish alone in 1st on bracket points, but can still win through the championship tiebreaker.";
+    if (row.onlyTieOnPoints && !row.canWinOutright) return "First place can only be shared after tiebreakers are applied.";
     return null;
   }
   const evidence = row.eliminationEvidence;

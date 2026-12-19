@@ -1,4 +1,4 @@
-import { competitionStandingReason, necessaryWinnerReason } from "./competitionExplanation";
+import { canWinViaTiebreaker, competitionStandingReason, necessaryWinnerReason } from "./competitionExplanation";
 import { analyzeUpcomingCompetitionScenarios, type CompetitionScenarios } from "./competitionScenarios";
 import { deriveGameImplications, type ImplicationEntry } from "./gameImplications";
 import type { ImplicationsResponse } from "./gameImplications.server";
@@ -30,8 +30,9 @@ function outlook(row?: Standing) {
   if (!row) return null;
   if (row.clinchedOutright) return "First place secured";
   if (row.eliminated) return "Out of first-place contention";
+  if (canWinViaTiebreaker(row)) return "Can win via tiebreaker";
   if (row.clinchedShareOnPoints) return "At least a share of first on points";
-  return row.onlyTieOnPoints ? "Can still tie for first on points" : "Still in contention for first";
+  return row.onlyTieOnPoints && !row.canWinOutright ? "Can only share 1st" : "Still in contention for first";
 }
 
 // Call out a better outcome only when its finish bounds and first-place
@@ -51,7 +52,7 @@ function advantage(a: Standing, b: Standing) {
   if (a.clinchedOutright && !b.clinchedOutright) return "Clinches first place.";
   if (a.canFinishFirst && !b.canFinishFirst) return "Keeps a path to first open.";
   if (a.clinchedShare && !b.clinchedShare) return "Secures at least a share of first.";
-  if (a.canWinOutright && !b.canWinOutright) return "Keeps an outright win possible.";
+  if (a.canWinOutright && !b.canWinOutright) return "Keeps a chance to finish as the sole winner.";
   if (a.bestRank < b.bestRank) return `Keeps a finish as high as #${a.bestRank} on points in play.`;
   return `Improves the worst possible finish on points to #${a.worstRank}.`;
 }

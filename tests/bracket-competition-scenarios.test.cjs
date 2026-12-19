@@ -274,3 +274,27 @@ test("Game Center and both Insights perspectives share current elimination evide
     }
   }
 });
+
+test('tiebreaker terminology distinguishes a possible sole winner from a shared first place', () => {
+  const { canWinViaTiebreaker, competitionStandingReason } = require('../lib/bracket/competitionExplanation.ts');
+  const explanation = 'Cannot finish alone in 1st on bracket points, but can still win through the championship tiebreaker.';
+  const fixture = sim.loadSimulationPreset('probability-shared');
+  const sole = sim.simulationResponse(fixture.state, fixture.gameId, { entryId: 3 });
+  const shared = sim.simulationResponse(fixture.state, fixture.gameId, { entryId: 1 });
+  const soleStanding = sole.competitionScenarios.current.entries.find(row => row.entryId === 3);
+  const sharedStanding = shared.competitionScenarios.current.entries.find(row => row.entryId === 1);
+  assert.equal(canWinViaTiebreaker(soleStanding), true);
+  assert.equal(canWinViaTiebreaker(sharedStanding), false);
+  assert.equal(competitionStandingReason(soleStanding, String), explanation);
+  assert.equal(competitionStandingReason(sharedStanding, String), 'First place can only be shared after tiebreakers are applied.');
+  assert.match(competitionStory(sole).current, /can win via tiebreaker/);
+  assert.equal(competitionStory(sole).currentReason, explanation);
+  assert.equal(competitionStory(shared).currentReason, 'First place can only be shared after tiebreakers are applied.');
+  const competition = sim.simulationInsights(fixture.state, 3, false, 'competition').competition;
+  const individual = sim.simulationInsights(fixture.state, 3, false, 'participant').participant;
+  assert.equal(competition.race.find(row => row.entryId === 3).outlook, 'Can win via tiebreaker');
+  assert.equal(individual.outlook, 'Can win via tiebreaker');
+  assert.equal(individual.outlookReason, explanation);
+  assert.ok(sim.simulationWatch(fixture.state, 3, false).games.some(game => game.explanation === explanation));
+  assert.ok(sim.simulationWatch(fixture.state, 1, false).games.some(game => game.explanation === 'First place can only be shared after tiebreakers are applied.'));
+});

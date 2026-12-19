@@ -75,7 +75,7 @@ export function rankGamesToWatch(inputs: WatchInput[]): WatchGame[] {
     if (!eliminated && exact?.tiebreakerDecisive) {
       priority = 100;
       headline = exact.headline!;
-      explanation = "Either winner can leave first place tied on bracket points. The closest combined-score prediction can break the tie.";
+      explanation = exact.currentReason ?? "Either winner can leave first place tied on bracket points. The closest combined-score prediction can break the tie.";
     } else if (branches.some((branch) => branch.entries.some((entry) => entry.entryId === subject.entryId &&
       (entry.newlyEliminated || entry.newlyClinchedOutright || entry.requiresThisWinner)))) {
       priority = 110;

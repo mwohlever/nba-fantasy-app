@@ -133,6 +133,12 @@ test("production Chance to Win components work in the eleven-participant simulat
       const sharedRow = list.locator("details").filter({ has: page.locator("summary").getByText("Alex", { exact: true }) });
       await sharedRow.locator("summary").click();
       await sharedRow.getByText("Shared 1st", { exact: true }).waitFor();
+      await sharedRow.getByText("Sole winner", { exact: true }).waitFor();
+      await sharedRow.getByText("First place can only be shared after tiebreakers are applied.", { exact: true }).waitFor();
+      const soloRow = list.locator("details").filter({ has: page.locator("summary").getByText("Casey", { exact: true }) });
+      await soloRow.locator("summary").click();
+      await soloRow.getByText("Can win via tiebreaker", { exact: true }).waitFor();
+      await soloRow.getByText("Cannot finish alone in 1st on bracket points, but can still win through the championship tiebreaker.", { exact: true }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.close();
     }

@@ -1,4 +1,4 @@
-import { competitionStandingReason, necessaryWinnerReason } from "./competitionExplanation";
+import { canWinViaTiebreaker, competitionStandingReason, necessaryWinnerReason } from "./competitionExplanation";
 import { implicationTeamName } from "./implicationCopy";
 import type { ImplicationsResponse } from "./gameImplications.server";
 
@@ -20,11 +20,12 @@ export function competitionStory(data: ImplicationsResponse) {
   const team = (id: string) => implicationTeamName(data.teamNames, id);
   const current = viewed.clinchedOutright ? `${subjectName} ${own ? "have" : "has"} clinched first place.`
     : viewed.eliminated ? `${subjectName} ${own ? "are" : "is"} out of first-place contention.`
-      : viewed.clinchedShareOnPoints ? `${subjectName} ${own ? "have" : "has"} secured at least a share of first on points.`
-        : `${subjectName} can still finish first${viewed.onlyTieOnPoints ? " by tying on bracket points" : ""}.`;
+      : canWinViaTiebreaker(viewed) ? `${subjectName} can win via tiebreaker.`
+        : viewed.clinchedShareOnPoints ? `${subjectName} ${own ? "have" : "has"} secured at least a share of first on points.`
+          : viewed.onlyTieOnPoints && !viewed.canWinOutright ? `${subjectName} can only share 1st.` : `${subjectName} can still finish first.`;
   const tiebreaker = !viewed.clinchedOutright && viewed.clinchedOutrightWithRecordedScore ? "Recording a valid combined championship score would settle first in this bracket’s favor."
-    : viewed.tiebreakerCanDecideFirst ? "The combined championship score can decide a tie for first."
-    : viewed.onlyTieOnPoints && !viewed.eliminated && !viewed.canWinOutright ? "First place can only be shared." : null;
+    : viewed.onlyTieOnPoints && !viewed.eliminated && !viewed.canWinOutright ? "First place can only be shared after tiebreakers are applied."
+    : viewed.tiebreakerCanDecideFirst ? "The combined championship score can decide a tie for first." : null;
   const currentReason = competitionStandingReason(viewed, (id) => id === subject.entryId && own ? "You" : name(id));
   const outcomes = scenarios.comparison?.outcomes ?? [];
   const selectedBranches = analysis.matchupConfirmed ? outcomes.filter((outcome) => analysis.participants.includes(outcome.teamId)) : [];

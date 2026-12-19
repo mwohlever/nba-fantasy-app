@@ -16,7 +16,8 @@ export function raceStatus(outlook: string | null) {
     case "Out of first-place contention": return { text: "Eliminated from first", color: "text-slate-400" };
     case "First place secured": return { text: "First secured", color: "text-emerald-200" };
     case "At least a share of first on points": return { text: "At least a share on points", color: "text-emerald-200" };
-    case "Can still tie for first on points": return { text: "Needs a points tie", color: "text-amber-200" };
+    case "Can win via tiebreaker":
+    case "Can only share 1st": return { text: outlook, color: "text-amber-200" };
     case "Still in contention for first": return { text: "In contention", color: "text-sky-200" };
     default: return { text: outlook, color: "text-slate-300" };
   }
@@ -97,7 +98,7 @@ export default function ChanceToWin({ probability, competition }: {
                 <span className="shrink-0 font-bold tabular-nums">{probabilityPercent(entry.expectedShare)}</span>
               </span>}>
               <dl className="grid grid-cols-2 gap-x-2 gap-y-2 text-xs">
-                <div><dt className="text-slate-400">Win outright</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.outright)}</dd></div>
+                <div><dt className="text-slate-400">Sole winner</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.outright)}</dd></div>
                 <div><dt className="text-slate-400">Shared 1st</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.shared)}</dd></div>
                 <div><dt className="text-slate-400">Chance of 1st</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.firstOrShared)}</dd></div>
                 <div><dt className="text-slate-400">Expected share</dt><dd className="font-bold tabular-nums">{probabilityPercent(entry.expectedShare)}</dd></div>
@@ -116,7 +117,7 @@ export default function ChanceToWin({ probability, competition }: {
     <ExpandableExplanation className="mt-2 border-t border-slate-700" rowClassName="text-xs font-semibold text-slate-400" detailClassName="text-xs text-slate-300"
       summary="How these estimates work">
       <p className="mb-1">Team-strength ratings weight every legal remaining tournament outcome. Frozen picks, Group scoring and possible championship totals determine who finishes first.</p>
-      <p>The chart divides shared victories equally among tied brackets, so expected shares total 100%. Each bracket’s chance of finishing first includes both outright and shared wins. Top 2 and Top 3 include higher finishes and shared ranks. The estimates use official results and pregame team ratings; mathematical elimination remains separate.</p>
+      <p>The chart divides shared victories equally among tied brackets, so expected shares total 100%. Each bracket’s chance of finishing first includes both sole wins (including tiebreaker wins) and shared 1st after tiebreakers. Top 2 and Top 3 include higher finishes and shared ranks. The estimates use official results and pregame team ratings; mathematical elimination remains separate.</p>
     </ExpandableExplanation>
     <ProbabilityHistoryChart probability={probability} featured={selected.entryId} onFeatured={setFeatured} />
   </section>;

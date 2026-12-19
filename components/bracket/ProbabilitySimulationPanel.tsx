@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { canWinViaTiebreaker } from "@/lib/bracket/competitionExplanation";
 import { simulationProbability, simulationTeams, type SimulationState, type SimulationRatingsState } from "@/lib/bracket/simulation";
 
 const percent = (value: number) => value === 0 ? "0%" : value < 0.001 ? "<0.1%" : `${(value * 100).toFixed(1)}%`;
@@ -43,13 +44,13 @@ export default function ProbabilitySimulationPanel({ state, gameId, contestLocke
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0"><p className="font-bold">{label(entry.entryId)}</p>
                 <p className="text-xs text-slate-400">{exact?.eliminated ? "Mathematically eliminated" : exact?.clinchedOutright ? "First place secured" :
-                  exact?.onlyTieOnPoints ? "First place depends on tied bracket points" : "First place remains possible"}</p></div>
+                  canWinViaTiebreaker(exact) ? "Can win via tiebreaker" : exact?.onlyTieOnPoints && !exact.canWinOutright ? "Can only share 1st" : "First place remains possible"}</p></div>
               <div className="shrink-0 text-right"><p className="text-lg font-black tabular-nums">{percent(entry.expectedShare)}</p>
                 {change !== null && Math.abs(change) >= 0.05 ? <p className={`text-xs ${change > 0 ? "text-green-300" : "text-red-300"}`}>{change > 0 ? "+" : ""}{change.toFixed(1)} pp from previous result</p> : null}
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2 text-xs text-slate-400">
-              <span>Outright <strong className="block text-sm text-slate-100">{percent(entry.outright)}</strong></span>
+              <span>Sole winner <strong className="block text-sm text-slate-100">{percent(entry.outright)}</strong></span>
               <span>Shared 1st <strong className="block text-sm text-slate-100">{percent(entry.shared)}</strong></span>
               <span>Chance of 1st <strong className="block text-sm text-slate-100">{percent(entry.firstOrShared)}</strong></span>
               <span>Top 2 <strong className="block text-sm text-slate-100">{entry.top2 === null ? "—" : percent(entry.top2)}</strong></span>

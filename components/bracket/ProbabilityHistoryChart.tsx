@@ -26,7 +26,7 @@ export default function ProbabilityHistoryChart({ probability, featured, onFeatu
   const comparable = active > 0 && comparableProbabilityPoints(points[active - 1], points[active]);
   return <section aria-label="Chance of 1st Over Time" className="mt-4 min-w-0 border-t border-slate-700 pt-4">
     <h2 className="text-lg font-black">Chance of 1st Over Time</h2>
-    <p className="text-xs text-slate-400">Estimated chance of winning outright or sharing 1st.</p>
+    <p className="text-xs text-slate-400">Estimated chance of being the sole winner or sharing 1st.</p>
     <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
       <label className="text-xs text-slate-300" htmlFor="history-participant">Highlight</label>
       <select id="history-participant" className="max-w-full rounded-md border border-slate-600 bg-slate-800 px-2 py-2 text-sm" value={selected.entryId} onChange={(event) => onFeatured(Number(event.target.value))}>

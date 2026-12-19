@@ -88,7 +88,7 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             <div><dt className="text-slate-400">Maximum possible now</dt><dd className="font-bold tabular-nums">{participant.maximumPossible}</dd></div>
             <div><dt className="text-slate-400">Points still available</dt><dd className="font-bold tabular-nums">{participant.remaining}</dd></div>
             {participantChance && <div><dt className="text-slate-400">{probability?.forecast.status === "available" && probability.forecast.modelVersion === null ? "1st place" : "Estimated chance of 1st"}</dt><dd className="text-lg font-black tabular-nums text-sky-200">{probabilityPercent(participantChance.firstOrShared)}</dd>
-              {participantChance.shared > 0 && <dd className="text-xs text-slate-300">{probabilityPercent(participantChance.outright)} outright · {probabilityPercent(participantChance.shared)} shared</dd>}</div>}
+              {participantChance.shared > 0 && <dd className="text-xs text-slate-300">Sole winner {probabilityPercent(participantChance.outright)} · Shared 1st {probabilityPercent(participantChance.shared)}</dd>}</div>}
           </dl>
           {participantChance && <div className="mt-3 border-t border-slate-700 pt-3"><PlacementProbabilityBars entry={participantChance} /></div>}
           {participant.outlook === "Out of first-place contention" && participant.bestRank != null && <p className="mt-2 text-xs text-slate-300">Best possible finish on points: #{participant.bestRank}.</p>}
