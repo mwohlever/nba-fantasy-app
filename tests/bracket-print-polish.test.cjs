@@ -44,7 +44,7 @@ test("Bracket page retains the canonical direct AppNav sibling shell", () => {
   const leaderboard = read("app/bracket-challenge/[contestId]/page.tsx");
   const live = read("app/bracket-challenge/[contestId]/live/page.tsx");
   for (const source of [home, leaderboard, live, page]) {
-    assert.match(source, /<div className="mx-auto max-w-(?:5|7)xl space-y-6">\s*<AppNav \/>/);
+    assert.match(source, /<div className="mx-auto max-w-(?:5|7)xl space-y-6">\s*<AppNav(?: resolvedBracketContestId=\{contestId\})? \/>/);
   }
   assert.doesNotMatch(page, /bracket-screen-only"><AppNav/);
 });

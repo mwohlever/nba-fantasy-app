@@ -5,6 +5,7 @@ import type { LiveScoreGame } from "@/components/live-scores/LiveScoreCard";
 import type { ImplicationSelection, ImplicationSubject, ImplicationsResponse } from "@/lib/bracket/gameImplications.server";
 import { implicationSelectionQuery, matchesImplicationContext, implicationLockConsistent, implicationReadStamp } from "@/lib/bracket/implicationsContext";
 import { parseBracketLiveState, resolveImplicationSubject, selectionForSubject } from "@/lib/bracket/liveState";
+import ExpandableExplanation from "./ExpandableExplanation";
 import { competitionStory } from "@/lib/bracket/competitionStory";
 import { gameImplicationsNarrative } from "@/lib/bracket/implicationsNarrative";
 
@@ -155,14 +156,23 @@ export default function BracketGameImplications({ contestId, gameId, selection, 
                           {card.futureKept > 0 ? <div className="flex justify-between gap-2"><dt>{card.state === "confirmed" || card.state === "alternate" ? "Future points preserved" : "Future points still alive"}</dt><dd className="font-bold tabular-nums">{card.futureKept}</dd></div> : null}
                           {card.futureLost > 0 ? <div className="flex justify-between gap-2"><dt>Future points lost</dt><dd className={`font-bold tabular-nums ${card.state !== "alternate" ? "text-amber-800" : ""}`}>{card.futureLost}</dd></div> : null}
                         </dl> : null}
-                      {competition?.cards[card.teamId] ? <p className="mt-2 border-t border-slate-200 pt-2 text-xs font-semibold">{competition.cards[card.teamId]}</p> : null}
+                      {competition?.cards[card.teamId] ? competition.cardDetails[card.teamId] ? <ExpandableExplanation key={selected.masterBracketId} className="mt-2 border-t border-slate-200" rowClassName="text-xs font-semibold" detailClassName="text-slate-600"
+                        summary={competition.cardDetails[card.teamId].summary}>
+                        <p>{competition.cardDetails[card.teamId].explanation}</p>
+                      </ExpandableExplanation> : <p className="mt-2 border-t border-slate-200 pt-2 text-xs font-semibold">{competition.cards[card.teamId]}</p> : null}
                     </article>;
                   })}
                 </section> : null}
                 {competition && !narrative.story?.championship ? <section aria-label="Group outlook" className="border-t border-slate-200 pt-3">
-                  <p className="font-bold text-slate-950">{competition.current}</p>
-                  <p className="text-xs text-slate-600">Possible finish on points {competition.range}. {competition.tiebreaker}</p>
-                  {competition.examplePath ? <p className="mt-1 text-xs text-slate-600">Example winners for first on points {competition.examplePath}.</p> : null}
+                  <ExpandableExplanation key={selected.masterBracketId} rowClassName="font-bold text-slate-950" detailClassName="text-slate-600 space-y-1" summary={competition.current}>
+                    {competition.currentReason && competition.currentReason.length > 80 || competition.examplePath ? <>
+                      {competition.currentReason && competition.currentReason.length > 80 && <p>{competition.currentReason}</p>}
+                      {competition.examplePath && <p>Example winners for first on points {competition.examplePath}.</p>}
+                    </> : null}
+                  </ExpandableExplanation>
+                  {competition.currentReason && competition.currentReason.length <= 80 && <p className="text-sm">{competition.currentReason}</p>}
+                  {competition.necessaryReason && <p className="mt-1 text-sm">{competition.necessaryReason}</p>}
+                  <p className="text-xs text-slate-600">Possible finish on points {competition.range}. {!competition.currentReason && competition.tiebreaker}</p>
                   {competition.historical ? <p className="text-xs text-slate-500">The alternate outcome uses only the results that set this matchup.</p> : null}
                 </section> : null}
                 {narrative.story?.championship ? <section aria-label="Championship recap" className="rounded-xl border border-sky-200 bg-sky-50 p-4">

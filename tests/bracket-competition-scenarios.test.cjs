@@ -234,3 +234,43 @@ test('elimination evidence identifies a guaranteed higher scoring rival across a
   assert.deepEqual(eliminated.guaranteedAhead, [1]);
   assert.equal(eliminated.minimumPointsBehindFirst, entry.rules[game.roundKey]);
 });
+
+test("the same elimination proof appears in Competition, participant outlook and Game Center", () => {
+  const fixture = sim.loadSimulationPreset("standard");
+  const entries = sim.simulationEntriesFor(fixture.state);
+  const game = topology.games[0];
+  const [a, b] = resolveBracketGame(topology, game.id, {}).teamIds;
+  const left = { ...entries[0], id: 1, picks: { [game.id]: a } };
+  const right = { ...entries[1], id: 2, picks: { [game.id]: b }, rules: left.rules };
+  const scenarios = exact([left, right], { [game.id]: a }, game.id);
+  const row = scenarios.current.entries.find(row => row.entryId === 2);
+  const { competitionStandingReason } = require("../lib/bracket/competitionExplanation.ts");
+  const name = id => id === 1 ? "Alex" : "Taylor";
+  assert.equal(competitionStandingReason(row, name), "Alex has a 10-point lead with all remaining scoring picks matching.");
+  const before = exact([left, right], {}, game.id);
+  const losing = before.comparison.outcomes.find(branch => branch.teamId === a).entries.find(row => row.entryId === 2);
+  assert.equal(losing.newlyEliminated, true);
+  assert.equal(competitionStandingReason(losing, name, true), "Alex would have a 10-point lead with all remaining scoring picks matching.");
+  const after = exact([left, right], { [game.id]: a }, topology.games[1].id);
+  assert.ok(after.comparison.outcomes.every(branch => !branch.entries.find(row => row.entryId === 2).newlyEliminated));
+});
+
+test("Game Center and both Insights perspectives share current elimination evidence and required outcomes", () => {
+  const fixture = scenario("exact-champion-out");
+  const story = competitionStory(fixture.data);
+  const participant = sim.simulationInsights(fixture.state, fixture.entryId, false, "participant").participant;
+  const group = sim.simulationInsights(fixture.state, fixture.entryId, false, "competition").competition;
+  const row = group.race.find(entry => entry.label === fixture.data.subject.entrantName);
+  assert.ok(story.currentReason);
+  assert.equal(story.currentReason, participant.outlookReason);
+  assert.equal(row.reason, participant.outlookReason);
+  assert.equal(competitionStory(fixture.read(fixture.state, true)), null);
+
+  const initial = scenario("exact-self");
+  const data = initial.data.competitionScenarios;
+  for (const branch of data.comparison.outcomes) for (const entry of branch.entries) {
+    if (entry.requiresThisWinner) {
+      assert.equal(data.current.entries.find(row => row.entryId === entry.entryId).necessaryWinners[initial.gameId], branch.teamId);
+    }
+  }
+});

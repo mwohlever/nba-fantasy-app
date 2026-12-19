@@ -1,3 +1,4 @@
+import { competitionStandingReason, necessaryWinnerReason } from "./competitionExplanation";
 import { implicationTeamName } from "./implicationCopy";
 import type { ImplicationsResponse } from "./gameImplications.server";
 
@@ -24,9 +25,11 @@ export function competitionStory(data: ImplicationsResponse) {
   const tiebreaker = !viewed.clinchedOutright && viewed.clinchedOutrightWithRecordedScore ? "Recording a valid combined championship score would settle first in this bracket’s favor."
     : viewed.tiebreakerCanDecideFirst ? "The combined championship score can decide a tie for first."
     : viewed.onlyTieOnPoints && !viewed.eliminated && !viewed.canWinOutright ? "First place can only be shared." : null;
+  const currentReason = competitionStandingReason(viewed, (id) => id === subject.entryId && own ? "You" : name(id));
   const outcomes = scenarios.comparison?.outcomes ?? [];
   const selectedBranches = analysis.matchupConfirmed ? outcomes.filter((outcome) => analysis.participants.includes(outcome.teamId)) : [];
   const cards: Record<string, string> = {};
+  const cardDetails: Record<string, { summary: string; explanation: string }> = {};
   let headline: string | null = null;
   for (const outcome of selectedBranches) {
     // A historical reconstruction is broader than the actual state at the time;
@@ -59,11 +62,13 @@ export function competitionStory(data: ImplicationsResponse) {
     const eliminated = outcome.entries.filter((entry) => entry.newlyEliminated);
     if (eliminated.length && !row.newlyClinchedOutright && !row.newlyClinchedShareOnPoints && !row.requiresThisWinner) {
       const target = row.newlyEliminated ? row : eliminated.find((entry) => entry.entryId !== subject.entryId);
-      if (target && target.guaranteedAhead?.length) {
-        const targetName = target.entryId === subject.entryId && own ? "you" : name(target.entryId);
-        cards[outcome.teamId] = `${team(outcome.teamId)} winning would eliminate ${targetName}: ${name(target.guaranteedAhead[0])} would finish ahead in every remaining outcome.`;
-      } else if (target && target.minimumPointsBehindFirst > 0) {
-        cards[outcome.teamId] = `${team(outcome.teamId)} winning would eliminate ${name(target.entryId)}: even the best remaining finish would be ${target.minimumPointsBehindFirst} points behind first.`;
+      if (target) {
+        const proof = competitionStandingReason(target, (id) => id === subject.entryId && own ? "You" : name(id), true);
+        if (proof) {
+          const summary = `${team(outcome.teamId)} winning would eliminate ${name(target.entryId)}.`;
+          cards[outcome.teamId] = `${summary} ${proof}`;
+          cardDetails[outcome.teamId] = { summary, explanation: proof };
+        }
       }
     }
     if (!cards[outcome.teamId]) {
@@ -91,5 +96,6 @@ export function competitionStory(data: ImplicationsResponse) {
   const examplePath = !viewed.clinchedShareOnPoints && !viewed.eliminated && example.length > 0 && example.length <= 3
     ? example.map((winner) => winner ? team(winner) : "").filter(Boolean).join(" → ") : null;
   for (const teamId of Object.keys(cards)) if (cards[teamId] === headline) delete cards[teamId];
-  return { current, range, tiebreaker: tiebreakerDecisive ? null : tiebreaker, tiebreakerDecisive, headline, cards, examplePath, historical: scenarios.historical };
+  const necessaryReason = necessaryWinnerReason(viewed.necessaryWinners, team, selectedBranches.some((branch) => branch.entries.some((entry) => entry.entryId === subject.entryId && entry.requiresThisWinner)) ? game.gameId : undefined);
+  return { current, currentReason, necessaryReason, range, tiebreaker: tiebreakerDecisive ? null : tiebreaker, tiebreakerDecisive, headline, cards, cardDetails, examplePath, historical: scenarios.historical };
 }

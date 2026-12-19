@@ -93,3 +93,9 @@ test('NBA Live Group switches preserve public event/date/tab and clear fantasy o
     assert.equal(new URL(direct, 'http://test').searchParams.has('date'), false);
   }
 });
+
+test("Bracket Challenge switches Group without carrying contest or participant identifiers", () => {
+  assert.equal(destination("/bracket-challenge/old/live", "?entryId=12&gameId=r1-1", { enabledSports: ["bracket-challenge"] }), "/bracket-challenge");
+  assert.equal(destination("/bracket-challenge", "?contestId=old&entryId=12", { enabledSports: ["bracket-challenge"] }), "/bracket-challenge");
+  assert.equal(destination("/bracket-challenge/old/insights", "", { enabledSports: ["nba"] }), targetHome);
+});

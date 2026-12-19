@@ -90,14 +90,14 @@ test("Bracket Challenge contest navigation has five canonical destinations and n
   assert.match(nav, /!isNcaaPickEm && !isNbaSkins && !isBracketChallenge \? \(/);
 });
 
-test("Bracket Challenge Home keeps the five-cell shell while contest tabs are unavailable", () => {
+test("Bracket Challenge Home keeps five actionable tabs while contest context resolves", () => {
   const nav = read("components/AppNav.tsx");
   const css = read("app/globals.css");
 
   assert.match(nav, /label: "Home",\s*icon: "⌂"/);
-  assert.match(nav, /label: "Leaderboard",\s*icon: "▦",\s*disabled: true/);
-  assert.match(nav, /label: "Bracket",\s*icon: "✎",\s*disabled: true/);
-  assert.match(nav, /label: "Live Scores",\s*icon: "◫",\s*disabled: true/);
+  for (const destination of ["leaderboard", "bracket", "liveScores", "insights"]) {
+    assert.ok(nav.includes('unresolvedBracketHref("' + destination + '", bracketFallbackSearch)'));
+  }
   assert.match(nav, /link\.disabled \? \(/);
   assert.match(nav, /aria-disabled="true"/);
   assert.doesNotMatch(nav, /isBracketChallenge && !bracketContestId\) \? \(/);
@@ -120,7 +120,8 @@ test("Bracket Challenge keeps AppNav's established fixed mobile navigation path"
   assert.match(nav, /app-mobile-nav-shield pointer-events-none fixed bottom-\[-52px\]/);
   const commissioner = read("app/admin/bracket-challenge/page.tsx");
   const contestAdmin = read("app/bracket-challenge/[contestId]/admin/page.tsx");
-  for (const page of [home, leaderboard, bracket, live, commissioner, contestAdmin]) {
+  assert.match(home, /<AppNav resolvedBracketContestId=\{contestId\} \/>/);
+  for (const page of [leaderboard, bracket, live, commissioner, contestAdmin]) {
     assert.match(page, /<AppNav \/>/);
   }
 });

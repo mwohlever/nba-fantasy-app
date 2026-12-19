@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import ExpandableExplanation from "./ExpandableExplanation";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
 import type { InsightsPerspective, InsightsResponse } from "@/lib/bracket/insightsOverview";
 import { bracketRoundLabel } from "@/lib/bracket/contestDefaults";
@@ -11,6 +12,17 @@ export const insightSubjectKey = (subject: ImplicationSubject) =>
 
 const panel = "rounded-2xl border border-slate-700 bg-slate-900 p-4";
 const muted = "text-sm text-slate-300";
+
+function raceStatus(outlook: string | null) {
+  switch (outlook) {
+    case "Out of first-place contention": return { text: "Eliminated from first", color: "text-slate-400" };
+    case "First place secured": return { text: "First secured", color: "text-emerald-200" };
+    case "At least a share of first on points": return { text: "At least a share on points", color: "text-emerald-200" };
+    case "Can still tie for first on points": return { text: "Needs a points tie", color: "text-amber-200" };
+    case "Still in contention for first": return { text: "In contention", color: "text-sky-200" };
+    default: return { text: outlook, color: "text-slate-300" };
+  }
+}
 
 function GameLink({ gameId, href, onGame, children }: {
   gameId: string; href?: (gameId: string) => string; onGame?: (gameId: string) => void; children: React.ReactNode;
@@ -76,7 +88,13 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             <div><dt className="text-slate-400">Maximum possible now</dt><dd className="font-bold tabular-nums">{participant.maximumPossible}</dd></div>
             <div><dt className="text-slate-400">Points still available</dt><dd className="font-bold tabular-nums">{participant.remaining}</dd></div>
           </dl>
-          {participant.outlook && <p className="mt-3 font-semibold text-sky-200">{participant.outlook}</p>}
+          {participant.outlook && <div className="mt-3 border-t border-slate-700">
+            <ExpandableExplanation key={data.subject ? insightSubjectKey(data.subject) : "outlook"} summary={<span className="font-semibold text-sky-200">{participant.outlook}</span>} detailClassName="text-slate-300">
+              {participant.outlook === "Out of first-place contention" && participant.outlookReason ? <p>{participant.outlookReason}</p> : null}
+            </ExpandableExplanation>
+            {participant.outlook !== "Out of first-place contention" && participant.outlookReason && <p className={muted}>{participant.outlookReason}</p>}
+            {participant.necessaryReason && <p className={muted}>{participant.necessaryReason}</p>}
+          </div>}
         </div>
         <div className="space-y-2">
           <h2 className="text-lg font-black">Key Rooting Interests</h2>
@@ -90,8 +108,11 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
               A loss by {interest.team} would cost this bracket {possiblePoints(interest.immediate, interest.downstream)}.
             </p>)}
             {!game.interests.length && game.preferred && <p className={muted}>This bracket has no points to earn here, but the result can change its standing.</p>}
-            {game.groupNote && <p className={muted}>{game.groupNote}</p>}
-            {game.preferred && <p className="mt-2 text-sm font-semibold text-emerald-200">Better for the standings: {game.preferred.team}. {game.preferred.reason}</p>}
+            {game.groupNote && (!game.preferred || game.groupNote.length <= 100) && <p className={muted}>{game.groupNote}</p>}
+            {game.preferred && <ExpandableExplanation key={data.subject ? insightSubjectKey(data.subject) : "preference"} className="mt-1" rowClassName="text-sm font-semibold text-emerald-200" detailClassName="text-slate-300"
+              summary={<span>Better for the standings: {game.preferred.team}. {game.preferred.reason}</span>}>
+              {game.groupNote && game.groupNote.length > 100 ? <p>{game.groupNote}</p> : null}
+            </ExpandableExplanation>}
             <GameLink gameId={game.gameId} href={href} onGame={onGame}>Game implications →</GameLink>
           </article>)}
         </div>
@@ -109,22 +130,38 @@ export default function BracketInsightsView({ perspective, onPerspective, data, 
             <p className={muted}>{competition.final.leaders.join(", ")} · {pointLabel(competition.final.points)}{competition.final.awaitingScore ? " · Awaiting the official championship score" : ""}</p></div> : null}
           {competition.stories.length > 0 && <div className={panel}><h2 className="text-lg font-black">Around the Group</h2>
             <ul className="mt-2 divide-y divide-slate-700">{competition.stories.map((story) => <li key={story.key} className="py-3">
-              <h3 className="font-semibold">{story.headline}</h3>
-              {story.detail && <p className={muted}>{story.detail}</p>}
+              {story.detail && story.detail.length > 140 ? <ExpandableExplanation summary={<span role="heading" aria-level={3} className="font-semibold">{story.headline}</span>} detailClassName="text-slate-300">
+                <p>{story.detail}</p>
+              </ExpandableExplanation> : <>
+                <h3 className="font-semibold">{story.headline}</h3>
+                {story.detail && <p className={muted}>{story.detail}</p>}
+              </>}
               {story.gameId && <GameLink gameId={story.gameId} href={href} onGame={onGame}>Game implications →</GameLink>}
             </li>)}</ul></div>}
           {!competition.final && (competition.hasResults || competition.clinched.length > 0 || competition.eliminated > 0 || competition.paths.length > 0 || competition.race?.some((row) => row.necessary.length)) && <div className={panel}><h2 className="text-lg font-black">The race for first</h2>
             {(competition.clinched.length > 0 || competition.eliminated > 0) && <p className={muted}>{competition.clinched.length ? `${competition.clinched.join(", ")} secured first place.`
               : competition.eliminated ? `${competition.contenders} still in contention · ${competition.eliminated} out of the race for first`
                 : ""}</p>}
-            {competition.race?.length > 0 && <ul className="mt-3 space-y-2 text-sm">{competition.race.map((row) => <li key={row.label}>
-              <span className="font-semibold">{row.label}</span> · {row.outlook}
-              {row.reason && <p className={muted}>{row.reason}</p>}
-              {!row.eliminated && row.necessary.length > 0 && <p className={muted}>Needs {row.necessary.join(" and ")} to win to stay in contention.</p>}
-            </li>)}</ul>}
-            {competition.paths.length > 0 && <ul className="mt-2 space-y-2 text-sm text-slate-300">{competition.paths.map((path) => <li key={path.label}>
-              One path to first on points for {path.label}: {path.winners.join(" → ")}.
-            </li>)}</ul>}
+            {competition.race?.length > 0 && <ul aria-label="Race for first participants" className="mt-3 divide-y divide-slate-700 text-sm">{competition.race.map((row) => {
+              const status = raceStatus(row.outlook);
+              const necessary = !row.eliminated && row.necessary.length > 0;
+              const path = competition.paths.find((item) => item.entryId === row.entryId);
+              const hasDetail = Boolean(row.reason || necessary || path);
+              return <li key={row.entryId}>
+                <ExpandableExplanation rowClassName="py-2" detailClassName="space-y-1.5 text-slate-300" summary={
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                    <span className="min-w-0 break-words font-semibold">{row.label}</span>
+                    <span className={`max-w-[57%] shrink-0 text-right text-xs font-medium leading-tight ${status.color}`}>{status.text}</span>
+                  </span>
+                }>
+                  {hasDetail ? <>
+                    {row.reason && <p>{row.reason}</p>}
+                    {necessary && <p>Needs {row.necessary.join(" and ")} to win to stay in contention.</p>}
+                    {path && <p>One path to first on points: {path.winners.join(" → ")}.</p>}
+                  </> : null}
+                </ExpandableExplanation>
+              </li>;
+            })}</ul>}
           </div>}
           {competition.champions.length > 0 && <div className={panel}><h2 className="text-lg font-black">Championship picks</h2>
             {competition.championshipSummary && <p className={muted}>{competition.championshipSummary}</p>}

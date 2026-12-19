@@ -1,6 +1,7 @@
 import { isBracketScore, rankBracketEntries, usesChampionshipTiebreaker } from "./ranking";
 import { pointsForRound, validateBracketResults } from "./scoring";
-import { orderedBracketGames, validateBracketPicks } from "./topology";
+import { eliminationEvidence } from "./competitionExplanation";
+import { orderedBracketGames, resolveBracketGame, validateBracketPicks } from "./topology";
 import type { BracketPicks, BracketResults, BracketScoringRules, BracketTopology } from "./types";
 
 export type ScenarioEntry = {
@@ -22,6 +23,7 @@ function emptyStanding() {
     tiebreakerCanDecideFirst: false,
     clinchedOutrightWithRecordedScore: true,
     exampleFirstOnPoints: null as BracketResults | null,
+    necessaryWinners: null as Record<string, string> | null,
   };
 }
 
@@ -120,6 +122,7 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
   const total = initial.every(Boolean) ? input.officialTotal ?? null : null;
   const cache = new Map<string, ReturnType<typeof firstPlacePossibilities>>();
   const overall = newSummary(entries);
+  const confirmedRemaining = games.flatMap((game, index) => !results[game.id] && resolveBracketGame(topology, game.id, results).teamIds.every(Boolean) ? [index] : []);
   const byGame = new Map(selected.map((index) => [index, new Map<string, ReturnType<typeof newSummary>>() ]));
 
   function record(summary: ReturnType<typeof newSummary>, leaders: number[], final: ReturnType<typeof firstPlacePossibilities>) {
@@ -136,6 +139,12 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
       row.canWinOutrightOnPoints ||= outright;
       row.clinchedShareOnPoints &&= rank === 1;
       row.clinchedOutrightOnPoints &&= outright;
+      if (summary === overall && final.first.has(index)) {
+        if (!row.necessaryWinners) row.necessaryWinners = Object.fromEntries(confirmedRemaining.map((i) => [games[i].id, winners[i]]));
+        else for (const i of confirmedRemaining) {
+          if (row.necessaryWinners[games[i].id] !== winners[i]) delete row.necessaryWinners[games[i].id];
+        }
+      }
       row.canFinishFirst ||= final.first.has(index);
       row.canWinOutright ||= final.outright.has(index);
       row.clinchedShare &&= total === null ? rank === 1 && final.alwaysFirst.has(index) : final.alwaysFirst.has(index);
@@ -199,19 +208,21 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
   }
   visit(0);
 
-  function finish(summary: ReturnType<typeof newSummary>) {
+  function finish(summary: ReturnType<typeof newSummary>, evidenceResults: BracketResults | null = results) {
     return {
       paths: summary.paths,
       entries: summary.entries.map((row) => ({
         ...row, eliminated: !row.canFinishFirst,
+        eliminationEvidence: row.canFinishFirst ? null : eliminationEvidence(topology, entries, evidenceResults, row),
         onlyTieOnPoints: row.canFinishFirstOnPoints && !row.canWinOutrightOnPoints,
       })),
       headToHead: summary.headToHead.filter((row) => row.entryId !== input.subjectId),
     };
   }
   const baseline = finish(overall);
-  const outcomes = (byWinner: Map<string, ReturnType<typeof newSummary>>) => [...byWinner].map(([teamId, summary]) => {
-    const outcome = finish(summary);
+  const outcomes = (gameId: string, byWinner: Map<string, ReturnType<typeof newSummary>>) => [...byWinner].map(([teamId, summary]) => {
+    const evidenceResults = resolveBracketGame(topology, gameId, results).teamIds.every(Boolean) ? { ...results, [gameId]: teamId } : null;
+    const outcome = finish(summary, evidenceResults);
     return {
       ...outcome, teamId,
       entries: outcome.entries.map((row, index) => {
@@ -228,7 +239,7 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
       }),
     };
   });
-  return new Map([...byGame].map(([index, byWinner]) => [games[index].id, { overall: baseline, outcomes: outcomes(byWinner) }]));
+  return new Map([...byGame].map(([index, byWinner]) => [games[index].id, { overall: baseline, outcomes: outcomes(games[index].id, byWinner) }]));
 }
 
 /** Returns both current results and a separate reconstruction for completed matchups.

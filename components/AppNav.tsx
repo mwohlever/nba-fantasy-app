@@ -19,7 +19,8 @@ import {
 } from "@/lib/sports";
 import { shouldFallbackSportSelection } from "@/lib/groups/navigation";
 import { getAdminMenuGroups } from "@/lib/adminMenu";
-import { bracketChallengeRoutes } from "@/lib/bracket/navigation";
+import { useBracketContestContext } from "@/components/bracket/useBracketContestContext";
+import { bracketChallengeRoutes, unresolvedBracketHref } from "@/lib/bracket/navigation";
 
 type CurrentUser = {
   id: string;
@@ -64,7 +65,7 @@ const profileLinks = [
   },
 ];
 
-function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracketContestId?: string | null }) {
+function AppNavContent({ authorizedBracketContestId = null, resolvedBracketContestId }: { authorizedBracketContestId?: string | null; resolvedBracketContestId?: string | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -195,15 +196,23 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
   const isBracketChallenge =
     activeSport === "bracket-challenge";
 
-  const bracketContestId =
+  const explicitBracketContestId =
     pathname.match(
       /^\/bracket-challenge\/([^/]+)/,
     )?.[1] ?? authorizedBracketContestId;
+  const resolved = useBracketContestContext(isBracketChallenge && resolvedBracketContestId === undefined, explicitBracketContestId);
+  const invalidExplicitContest = Boolean(explicitBracketContestId && resolved.data &&
+    !resolved.data.competitions.some((item) => item.contest?.contestId === explicitBracketContestId));
+  const bracketContestId = isSwitchingGroup || invalidExplicitContest ? null : explicitBracketContestId ?? resolvedBracketContestId ?? resolved.contestId;
+  useEffect(() => {
+    if (invalidExplicitContest && pathname.startsWith("/bracket-challenge/")) router.replace("/bracket-challenge");
+  }, [invalidExplicitContest, pathname, router]);
 
+  const bracketFallbackSearch = pathname === "/bracket-challenge" && !isSwitchingGroup ? searchParams.toString() : "";
   const bracketRoutes = bracketContestId
     ? bracketChallengeRoutes(bracketContestId)
     : null;
-  if (bracketRoutes && bracketContestId && (pathname === `/bracket-challenge/${bracketContestId}` || pathname.startsWith(`/bracket-challenge/${bracketContestId}/`))) {
+  if (bracketRoutes && bracketContestId && ((pathname === "/bracket-challenge" && searchParams.get("contestId") === bracketContestId) || pathname === `/bracket-challenge/${bracketContestId}` || pathname.startsWith(`/bracket-challenge/${bracketContestId}/`))) {
     const bracketContext = new URLSearchParams();
     for (const key of ["entryId", "entrantId", "bracket", "bracketNumber"]) {
       const value = searchParams.get(key);
@@ -213,8 +222,8 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
       bracketContext.set("bracket", bracketContext.get("bracketNumber")!);
     }
     bracketContext.delete("bracketNumber");
+    bracketRoutes.home += "?" + new URLSearchParams({ contestId: bracketContestId, ...Object.fromEntries(bracketContext) });
     if (bracketContext.size) {
-      bracketRoutes.home += "?" + new URLSearchParams({ contestId: bracketContestId, ...Object.fromEntries(bracketContext) });
       bracketRoutes.leaderboard += `?${bracketContext}`;
       bracketRoutes.bracket += `?${bracketContext}`;
       bracketRoutes.liveScores += `?${bracketContext}`;
@@ -520,24 +529,22 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
                 icon: "⌂",
               },
               {
-                href: "/bracket-challenge",
+                href: unresolvedBracketHref("leaderboard", bracketFallbackSearch),
+                disabled: false,
                 label: "Leaderboard",
                 icon: "▦",
-                disabled: true,
               },
               {
-                href: "/bracket-challenge",
+                href: unresolvedBracketHref("bracket", bracketFallbackSearch),
                 label: "Bracket",
                 icon: "✎",
-                disabled: true,
               },
               {
-                href: "/bracket-challenge",
+                href: unresolvedBracketHref("liveScores", bracketFallbackSearch),
                 label: "Live Scores",
                 icon: "◫",
-                disabled: true,
               },
-              { href: "/bracket-challenge", label: "Insights", icon: "✦", disabled: true },
+              { href: unresolvedBracketHref("insights", bracketFallbackSearch), label: "Insights", icon: "✦" },
             ]
         : activeSport === "nfl" || activeSport === "nba"
           ? [...mainLinks, { href: "/live-scores", label: "Live", icon: "◫" }]
@@ -1826,7 +1833,7 @@ function AppNavContent({ authorizedBracketContestId = null }: { authorizedBracke
 }
 
 
-export default function AppNav({ authorizedBracketContestId }: { authorizedBracketContestId?: string | null } = {}) {
+export default function AppNav({ authorizedBracketContestId, resolvedBracketContestId }: { authorizedBracketContestId?: string | null; resolvedBracketContestId?: string | null } = {}) {
   return (
     <Suspense
       fallback={
@@ -1835,7 +1842,7 @@ export default function AppNav({ authorizedBracketContestId }: { authorizedBrack
         </nav>
       }
     >
-      <AppNavContent authorizedBracketContestId={authorizedBracketContestId} />
+      <AppNavContent authorizedBracketContestId={authorizedBracketContestId} resolvedBracketContestId={resolvedBracketContestId} />
     </Suspense>
   );
 }

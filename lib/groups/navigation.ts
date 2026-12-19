@@ -140,6 +140,10 @@ export function getGroupSwitchDestination({
       enabledSports,
     );
 
+  if (normalizedPathname === "/bracket-challenge" || normalizedPathname.startsWith("/bracket-challenge/") || normalizedPathname === "/profile/bracket" || normalizedPathname === "/admin/bracket-challenge") {
+    return targetEnabledSports.has("bracket-challenge") ? "/bracket-challenge" : fallback;
+  }
+
   // NBA ESPN events/dates are public provider context, not Group resource IDs.
   // Whitelist the Live namespace, discarding slate/team/season/Group identifiers.
   const nbaContext = normalizedPathname === "/nba-skins/live" ? "nba-skins"

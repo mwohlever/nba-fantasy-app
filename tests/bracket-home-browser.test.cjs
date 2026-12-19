@@ -54,5 +54,29 @@ test("Home cards preserve existing contest navigation and expose unavailable glo
   assert.match(page, /aria-label="Bracket Challenge filters"/);
   assert.match(page, /college_football: "College Football"/);
   assert.match(page, /college_football:cfp": "College Football · 12-team playoff"/);
-  assert.match(page, /<AppNav \/>/);
+  assert.match(page, /<AppNav resolvedBracketContestId=\{contestId\} \/>/);
+});
+
+test("default contest selection prefers active challenges and validates remembered and explicit ids", () => {
+  const { resolveBracketContest, unresolvedBracketHref } = require("../lib/bracket/navigation.ts");
+  const item = (id, status, startsAt, competitionStatus = "open") => ({
+    contest: { contestId: id, contestStatus: status },
+    competition: { id: id.length, status: competitionStatus, season: 2026, startsAt },
+  });
+  const live = item("official", "locked", "2026-12-18");
+  const upcoming = item("test", "open", "2026-12-21");
+  const old = item("history", "final", "2025-12-18", "final");
+  const placeholder = item("legacy", "open", null, "setup");
+  const now = new Date("2026-12-19");
+  const items = [upcoming, old, live, placeholder];
+  const resolve = (history = [], explicit = null) => resolveBracketContest(items, history, explicit, now);
+  assert.equal(resolve(), "official");
+  assert.equal(resolve(["history", "test"]), "test");
+  assert.equal(resolve(["other-group", "history"]), "official");
+  assert.equal(resolve(["test"], "history"), "history");
+  assert.equal(resolve(["test"], "inaccessible"), "test");
+  assert.equal(resolveBracketContest([old, live], ["history"]), "official");
+  assert.equal(resolveBracketContest([old, placeholder], ["missing", "legacy", "history"]), "legacy");
+  assert.equal(resolveBracketContest([], ["official"]), null);
+  assert.equal(unresolvedBracketHref("bracket", "contestId=history&entryId=9&gameId=old"), "/bracket-challenge?destination=bracket&contestId=history&entryId=9");
 });
