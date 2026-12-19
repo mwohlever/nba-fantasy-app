@@ -5,11 +5,12 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import BracketGamesToWatch from "@/components/bracket/BracketGamesToWatch";
+import ExpandableExplanation from "@/components/bracket/ExpandableExplanation";
 import AppNav from "@/components/AppNav";
 import TeamAvatar from "@/components/ui/TeamAvatar";
 import EditNameButton from "@/components/ui/EditNameButton";
 import TextEntryDialog from "@/components/ui/TextEntryDialog";
-import { bracketEntrantProfileHref } from "@/lib/bracket/navigation";
+import { bracketChallengeRoutes, bracketEntrantProfileHref } from "@/lib/bracket/navigation";
 import { bracketDisplayLabel } from "@/lib/bracket/names";
 import { bracketScoringPending } from "@/lib/bracket/resultReadiness";
 import { usesChampionshipTiebreaker } from "@/lib/bracket/ranking";
@@ -30,21 +31,33 @@ type Data = {
   championshipTotal?: number | null;
   participation: { entryId: number; entrantId: string; entrantName: string; entrantKind: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null; completionState: "in_progress" | "complete" | "locked"; isMine: boolean }[];
   personalSummary: { totalBrackets: number; completeBrackets: number };
-  standings: { entryId: number; entrantId: string; rank: number; entrantName: string; entrantKind: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null; entryStatus: string; pointsEarned: number; maxPossibleScore: number; correctPicks: number; pendingPicks: number; eliminatedPicks: number; championPick: string | null; tiebreakerPrediction: number | null; tiebreakerDistance: number | null; canViewBracket: boolean }[];
+  standings: { entryId: number; entrantId: string; rank: number; entrantName: string; entrantKind: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null; entryStatus?: string; completionState?: "in_progress" | "complete" | "locked"; pointsEarned: number; maxPossibleScore: number; correctPicks: number; pendingPicks: number; eliminatedPicks: number; championPick: string | null; tiebreakerPrediction: number | null; tiebreakerDistance: number | null; canViewBracket: boolean }[];
 };
 
-function EntrantProfileLink({ entry, contestId }: {
-  entry: { entrantId: string; entrantName: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null };
-  contestId: string;
-}) {
-  return <Link
-    href={bracketEntrantProfileHref(entry.entrantId, contestId)}
-    aria-label={`Open ${entry.entrantName}'s Bracket Profile`}
-    className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg py-1 pr-2 text-left font-bold text-slate-100 transition hover:text-blue-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-300"
-  >
+type EntrantIdentity = { entrantId: string; entrantName: string; avatarUrl: string | null; bracketNumber: number; bracketName: string | null };
+
+const detailLinkClass = "inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-blue-300 transition hover:text-blue-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400";
+
+function EntrantRowName({ entry }: { entry: EntrantIdentity }) {
+  return <span className="flex min-w-0 flex-1 items-center gap-2">
     <span className="shrink-0"><TeamAvatar teamName={entry.entrantName} avatarUrl={entry.avatarUrl} useLegacyFallback={false} size="sm" /></span>
-    <span className="min-w-0 truncate">{entry.entrantName}{entry.bracketName || entry.bracketNumber > 1 ? ` · ${bracketDisplayLabel(entry.bracketNumber, entry.bracketName)}` : ""}</span>
-  </Link>;
+    <span className="min-w-0 break-words text-sm font-bold text-slate-100">{entry.entrantName}{entry.bracketName || entry.bracketNumber > 1 ? ` · ${bracketDisplayLabel(entry.bracketNumber, entry.bracketName)}` : ""}</span>
+  </span>;
+}
+
+function EntrantProfileLink({ entry, contestId }: { entry: EntrantIdentity; contestId: string }) {
+  return <Link href={bracketEntrantProfileHref(entry.entrantId, contestId)}
+    aria-label={`Open ${entry.entrantName}'s Bracket Profile`} className={detailLinkClass}>View profile</Link>;
+}
+
+function EntrantBracketLinks({ contestId, selection, insights }: {
+  contestId: string; selection: URLSearchParams; insights: boolean;
+}) {
+  const routes = bracketChallengeRoutes(contestId);
+  return <>
+    <Link className={detailLinkClass} href={`${routes.bracket}?${selection}`}>View bracket</Link>
+    {insights && <Link className={detailLinkClass} href={`${routes.insights}?${selection}`}>View insights</Link>}
+  </>;
 }
 
 const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -163,7 +176,22 @@ export default function BracketChallengeHomePage() {
               <p className="mt-3 text-sm font-semibold text-slate-300">{personalCompletion}</p>
               <div className="mt-7"><h2 className="text-xl font-black text-white">Leaderboard</h2><p className="mt-1 text-sm text-slate-400">{data.poolVisibility === "freezing" ? "Frozen brackets are being prepared. Pool standings will appear when every entry is ready." : "Bracket participation is visible; picks remain private until lock."}</p></div>
               <div className={`mt-4 divide-y divide-slate-800 border-y border-slate-800 ${participationScroll}`}>
-                {data.participation.length ? data.participation.map((entry) => <div key={entry.entryId} className="flex min-w-0 items-center justify-between gap-2 py-2 text-sm"><span className="flex min-w-0 items-center gap-1"><EntrantProfileLink entry={entry} contestId={contestId} />{entry.isMine ? <EditNameButton label={bracketDisplayLabel(entry.bracketNumber, entry.bracketName)} onClick={() => setRenameEntry(entry)} /> : null}</span><span className="shrink-0 text-slate-400">{completionLabel(entry.completionState)}</span></div>) : <p className="py-4 text-sm text-slate-400">No brackets have been admitted yet.</p>}
+                {data.participation.length ? data.participation.map((entry) =>
+                  <ExpandableExplanation key={`${contestId}:${entry.entryId}`} rowClassName="py-2" detailClassName="pl-10 text-slate-400"
+                    summary={<span className="flex min-w-0 items-center justify-between gap-2">
+                      <EntrantRowName entry={entry} />
+                      <span className="shrink-0 text-right text-xs font-medium text-slate-400">{completionLabel(entry.completionState)}</span>
+                    </span>}>
+                    {entry.entrantKind === "managed" && <p className="text-xs">Managed entrant</p>}
+                    <div className="flex flex-wrap items-center gap-x-4">
+                      <EntrantProfileLink entry={entry} contestId={contestId} />
+                      {entry.isMine && data.poolVisibility === "pre_lock" && <EntrantBracketLinks contestId={contestId}
+                        selection={new URLSearchParams({ entrantId: entry.entrantId, bracket: String(entry.bracketNumber) })}
+                        insights={detail.competition.formatKey === "cfp"} />}
+                      {entry.isMine ? <EditNameButton label={bracketDisplayLabel(entry.bracketNumber, entry.bracketName)} onClick={() => setRenameEntry(entry)} /> : null}
+                    </div>
+                  </ExpandableExplanation>
+                ) : <p className="py-4 text-sm text-slate-400">No brackets have been admitted yet.</p>}
               </div>
               <p className="mt-4 text-xs text-slate-500">{data.poolVisibility === "freezing" ? "Pool insights are pending the complete frozen cohort." : "Picks and championship totals remain private until the contest lock."}</p>
             </>
@@ -172,8 +200,30 @@ export default function BracketChallengeHomePage() {
               <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-black text-white">Leaderboard</h2><p className="mt-1 text-sm text-slate-400">{data.championshipTotal != null
                 ? `Official championship total: ${data.championshipTotal}. Closest predictions break ties on bracket points.`
                 : tiebreakerEnabled ? "Equal points share a rank until an official championship total is available." : "Equal points share a rank."}</p></div><Link href={`/bracket-challenge/${contestId}/bracket`} className="text-sm font-bold text-blue-300 transition hover:text-blue-200">My bracket</Link></div>
-              <div className="mt-4 divide-y divide-slate-800 border-y border-slate-800">
-                {data.standings.map((entry) => <div key={entry.entryId} className="py-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><span className="min-w-6 pt-2 text-lg font-black text-blue-300">{entry.rank}</span><div><EntrantProfileLink entry={entry} contestId={contestId} /><p className="text-xs text-slate-400">{entry.entrantKind === "managed" ? "Managed entrant · " : ""}{entry.entryStatus}</p></div></div><div className="text-right"><p className="text-xl font-black text-white">{entry.pointsEarned}</p><p className="text-xs text-slate-400">max {entry.maxPossibleScore}</p></div></div><div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 pl-9 text-xs text-slate-400"><span>{entry.correctPicks} correct</span><span>{entry.pendingPicks} alive</span><span>{entry.eliminatedPicks} eliminated</span>{entry.championPick && <span>Champion: {entry.championPick}</span>}{data.championshipTotal != null && <span>{entry.tiebreakerPrediction == null ? "No tiebreaker prediction" : `Prediction ${entry.tiebreakerPrediction} · ${entry.tiebreakerDistance} away`}</span>}{entry.canViewBracket && <Link className="ml-auto font-bold text-blue-300 hover:text-blue-200" href={`/bracket-challenge/${contestId}/bracket?entryId=${entry.entryId}`}>View bracket</Link>}</div></div>)}
+              <div role="group" aria-label="Bracket standings" className="mt-4 divide-y divide-slate-800 border-y border-slate-800">
+                {data.standings.map((entry) =>
+                  <ExpandableExplanation key={`${contestId}:${entry.entryId}`} rowClassName="py-2" detailClassName="pl-9 text-slate-400"
+                    summary={<span className="flex min-w-0 items-center gap-2 sm:gap-3">
+                      <span className="w-7 shrink-0 text-center text-base font-black tabular-nums text-blue-300">{entry.rank}</span>
+                      <EntrantRowName entry={entry} />
+                      <span className="shrink-0 text-right text-lg font-black tabular-nums text-white">{entry.pointsEarned}</span>
+                    </span>}>
+                    <p className="mb-2 text-xs">{entry.entrantKind === "managed" ? "Managed entrant" : "Account entrant"}{entry.completionState ? ` · ${completionLabel(entry.completionState)}` : entry.entryStatus ? ` · ${entry.entryStatus}` : ""}</p>
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
+                      <div><dt>Maximum possible</dt><dd className="font-bold text-slate-100">{entry.maxPossibleScore}</dd></div>
+                      <div><dt>Correct picks</dt><dd className="font-bold text-slate-100">{entry.correctPicks}</dd></div>
+                      <div><dt>Alive</dt><dd className="font-bold text-slate-100">{entry.pendingPicks}</dd></div>
+                      <div><dt>Eliminated</dt><dd className="font-bold text-slate-100">{entry.eliminatedPicks}</dd></div>
+                    </dl>
+                    {entry.championPick && <p className="mt-3 text-xs">Champion: <span className="font-bold text-slate-100">{entry.championPick}</span></p>}
+                    {data.championshipTotal != null && <p className="mt-1 text-xs">{entry.tiebreakerPrediction == null ? "No tiebreaker prediction" : `Prediction ${entry.tiebreakerPrediction} · ${entry.tiebreakerDistance} away`}</p>}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4">
+                      {entry.canViewBracket && <EntrantBracketLinks contestId={contestId} selection={new URLSearchParams({ entryId: String(entry.entryId) })}
+                        insights={detail.competition.formatKey === "cfp"} />}
+                      <EntrantProfileLink entry={entry} contestId={contestId} />
+                    </div>
+                  </ExpandableExplanation>
+                )}
               </div>
             </>
           )}

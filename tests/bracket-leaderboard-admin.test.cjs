@@ -46,8 +46,8 @@ test("entrant identities link to their stable bracket profile before and after l
   const home = read("app/bracket-challenge/[contestId]/page.tsx");
   const profile = read("lib/bracket/profile.server.ts");
   assert.match(source, /entrantId: entry\.entrant_id/);
-  assert.match(home, /data\.participation\.map\(\(entry\) => .*<EntrantProfileLink entry=\{entry\} contestId=\{contestId\}/);
-  assert.match(home, /data\.standings\.map\(\(entry\) => .*<EntrantProfileLink entry=\{entry\} contestId=\{contestId\}/);
+  assert.match(home, /data\.participation\.map\(\(entry\) =>\s*[\s\S]*?<EntrantProfileLink entry=\{entry\} contestId=\{contestId\}/);
+  assert.match(home, /data\.standings\.map\(\(entry\) =>\s*[\s\S]*?<EntrantProfileLink entry=\{entry\} contestId=\{contestId\}/);
   assert.match(home, /href=\{bracketEntrantProfileHref\(entry\.entrantId, contestId\)\}/);
   assert.match(home, /Managed entrant/);
   assert.match(profile, /\.eq\("league_id", access\.league\.id\)/);
