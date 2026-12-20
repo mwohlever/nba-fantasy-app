@@ -44,14 +44,10 @@ type Entry = { id: number; entrant_id: string; master_bracket_id: string; locked
   bracket_entrants: Entrant | Entrant[] | null; bracket_master_brackets: Master | Master[] | null };
 const one = <T,>(value: T | T[] | null): T | null => Array.isArray(value) ? value[0] ?? null : value;
 
-/** Uses the same contest/active Group access boundary as existing insights. All reads; no admission or freezing. */
-export async function getBracketGameImplications(user: AppUser, contestId: string, request: ImplicationSelection & { gameId?: string; watch?: boolean; overview?: InsightsPerspective }) {
+/** Read-only contest cohort loader shared by Game Center and assistant tools. */
+export async function loadBracketImplicationCohort(user: AppUser, contestId: string) {
   const detail = await getBracketChallengeDetail(user, contestId);
   if (!detail) return null;
-  if (detail.competition.sportKey !== "college_football" || detail.competition.formatKey !== "cfp")
-    return { error: "Game implications are available for CFP only." };
-  const game = request.gameId ? detail.games.find((row) => row.gameKey === request.gameId) : null;
-  if (request.gameId && !game) return { error: "Game not found in this competition." };
   const lock = { contestStatus: detail.contest.status, contestLockAt: detail.contest.lockAt };
   const evaluatedAt = new Date();
   const contestLock = bracketContestLockContext(lock, evaluatedAt);
@@ -98,6 +94,67 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
       }
     }
   }
+  return { detail, lock, evaluatedAt, contestLock, locked, rows, visibility, owns, consistent, subjectFor, allSubjects };
+}
+
+export type ImplicationCohort = NonNullable<Awaited<ReturnType<typeof loadBracketImplicationCohort>>>;
+
+export function frozenImplicationEntries(cohort: ImplicationCohort, topology: ReturnType<typeof bracketTopologyFromRows>) {
+  const { rows, visibility, consistent, subjectFor } = cohort;
+  const poolReady = visibility.pool === "available" && rows.every((row) => {
+    if (!consistent(row)) return false;
+    try {
+      bracketScoringRulesFromSnapshot(row.rules_snapshot, topology);
+      validateBracketPicks(topology, row.picks_snapshot!);
+      return true;
+    } catch { return false; }
+  });
+  const frozenEntries = poolReady ? rows.map((row) => {
+    const entrant = one(row.bracket_entrants)!;
+    const master = one(row.bracket_master_brackets)!;
+    return {
+      id: Number(row.id), label: subjectFor(master, entrant, row).label,
+      entrantName: entrant.display_name, bracketNumber: master.bracket_number,
+      picks: row.picks_snapshot!, rules: bracketScoringRulesFromSnapshot(row.rules_snapshot, topology),
+      rulesSnapshot: row.rules_snapshot, frozenPrediction: row.tiebreaker_value,
+    };
+  }) : null;
+  return { poolReady, frozenEntries };
+}
+
+export async function readImplicationEntry(cohort: ImplicationCohort, subject: ImplicationSubject, topology: ReturnType<typeof bracketTopologyFromRows>) {
+  const { rows, detail, owns } = cohort;
+  if (!cohort.allSubjects.includes(subject)) return { error: "Bracket not found or private in this contest." };
+  const selected = rows.find((row) => Number(row.id) === subject.entryId);
+  let picks: BracketPicks = selected?.picks_snapshot ?? {};
+  let rules = selected?.rules_snapshot;
+  if (subject.snapshotStatus === "draft") {
+    const entrant = selected ? one(selected.bracket_entrants) : null;
+    if (entrant && (!owns(entrant) || !entrant.is_active)) return { error: "This draft is private." };
+    const picksResult = await supabaseAdmin.from("bracket_master_picks").select("game_id, picked_team_id")
+      .eq("master_bracket_id", subject.masterBracketId).eq("competition_id", detail.competition.id);
+    if (picksResult.error) throw new Error(`Failed to load draft picks: ${picksResult.error.message}`);
+    const keys = new Map(detail.games.map((row) => [Number(row.id), row.gameKey]));
+    picks = Object.fromEntries((picksResult.data ?? []).flatMap((row) => keys.has(Number(row.game_id)) ? [[keys.get(Number(row.game_id))!, row.picked_team_id]] : []));
+    rules = detail.contest.rulesSnapshot;
+  }
+  const viewedEntry = {
+    id: subject.entryId, label: subject.label, entrantName: subject.entrantName, bracketNumber: subject.bracketNumber,
+    picks, rules: bracketScoringRulesFromSnapshot(rules, topology), rulesSnapshot: rules,
+    frozenPrediction: subject.snapshotStatus === "frozen" ? selected?.tiebreaker_value : null,
+  };
+  return viewedEntry;
+}
+
+/** Uses the same contest/active Group access boundary as existing insights. All reads; no admission or freezing. */
+export async function getBracketGameImplications(user: AppUser, contestId: string, request: ImplicationSelection & { gameId?: string; watch?: boolean; overview?: InsightsPerspective }) {
+  const cohort = await loadBracketImplicationCohort(user, contestId);
+  if (!cohort) return null;
+  const { detail, evaluatedAt, contestLock, locked, visibility, allSubjects } = cohort;
+  if (detail.competition.sportKey !== "college_football" || detail.competition.formatKey !== "cfp")
+    return { error: "Game implications are available for CFP only." };
+  const game = request.gameId ? detail.games.find((row) => row.gameKey === request.gameId) : null;
+  if (request.gameId && !game) return { error: "Game not found in this competition." };
   const subjects = allSubjects;
   const hasSelection = request.entryId !== undefined || request.entrantId !== undefined;
   const requested = request.entryId !== undefined ? subjects.find((row) => row.entryId === request.entryId)
@@ -134,30 +191,13 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     round_key: row.roundKey, round_order: row.roundOrder, game_order: row.gameOrder,
     source_a_team_id: row.sourceATeamId, source_a_game_id: row.sourceAGameId,
     source_b_team_id: row.sourceBTeamId, source_b_game_id: row.sourceBGameId })));
-  const poolReady = visibility.pool === "available" && rows.every((row) => {
-    if (!consistent(row)) return false;
-    try {
-      bracketScoringRulesFromSnapshot(row.rules_snapshot, topology);
-      validateBracketPicks(topology, row.picks_snapshot!);
-      return true;
-    } catch { return false; }
-  });
+  const { poolReady, frozenEntries } = frozenImplicationEntries(cohort, topology);
   if (visibility.pool === "available" && !poolReady) result.poolState = "freezing";
   if (request.overview !== "competition" &&
       (!subject || (!game && !request.watch && !request.overview) || subject.snapshotStatus === "pending")) return result;
   const results = bracketResultsFromOfficialGames(detail.games.map((row) => ({
     gameId: row.gameKey, status: row.status, winnerTeamId: row.winnerTeamId,
   })));
-  const frozenEntries = poolReady ? rows.map((row) => {
-    const entrant = one(row.bracket_entrants)!;
-    const master = one(row.bracket_master_brackets)!;
-    return {
-      id: Number(row.id), label: subjectFor(master, entrant, row).label,
-      entrantName: entrant.display_name, bracketNumber: master.bracket_number,
-      picks: row.picks_snapshot!, rules: bracketScoringRulesFromSnapshot(row.rules_snapshot, topology),
-      rulesSnapshot: row.rules_snapshot, frozenPrediction: row.tiebreaker_value,
-    };
-  }) : null;
   if (locked && frozenEntries && (request.overview || game) && !request.watch) {
     const conditionalIds = game ? [game.gameKey] : topology.games.map((node) => node.id);
     const forecast = await getContestProbability(detail, topology, results, frozenEntries, officialTotal, conditionalIds);
@@ -173,24 +213,9 @@ export async function getBracketGameImplications(user: AppUser, contestId: strin
     return result;
   }
   if (!subject) return result;
-  const selected = rows.find((row) => Number(row.id) === subject.entryId);
-  let picks: BracketPicks = selected?.picks_snapshot ?? {};
-  let rules = selected?.rules_snapshot;
-  if (subject.snapshotStatus === "draft") {
-    const entrant = selected ? one(selected.bracket_entrants) : null;
-    if (entrant && (!owns(entrant) || !entrant.is_active)) return { error: "This draft is private." };
-    const picksResult = await supabaseAdmin.from("bracket_master_picks").select("game_id, picked_team_id")
-      .eq("master_bracket_id", subject.masterBracketId).eq("competition_id", detail.competition.id);
-    if (picksResult.error) throw new Error(`Failed to load draft picks: ${picksResult.error.message}`);
-    const keys = new Map(detail.games.map((row) => [Number(row.id), row.gameKey]));
-    picks = Object.fromEntries((picksResult.data ?? []).flatMap((row) => keys.has(Number(row.game_id)) ? [[keys.get(Number(row.game_id))!, row.picked_team_id]] : []));
-    rules = detail.contest.rulesSnapshot;
-  }
-  const viewedEntry = {
-    id: subject.entryId, label: subject.label, entrantName: subject.entrantName, bracketNumber: subject.bracketNumber,
-    picks, rules: bracketScoringRulesFromSnapshot(rules, topology), rulesSnapshot: rules,
-    frozenPrediction: subject.snapshotStatus === "frozen" ? selected?.tiebreaker_value : null,
-  };
+  const viewedEntry = await readImplicationEntry(cohort, subject, topology);
+  if ("error" in viewedEntry) return viewedEntry;
+  const picks = viewedEntry.picks;
   if (request.overview === "participant") {
     result.overview = overview(viewedEntry);
     return result;

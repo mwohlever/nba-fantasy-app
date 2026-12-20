@@ -24,7 +24,9 @@ function emptyStanding() {
     tiebreakerCanDecideFirst: false,
     clinchedOutrightWithRecordedScore: true,
     exampleFirstOnPoints: null as BracketResults | null,
+    exampleFirstFinish: null as { winners: BracketResults; soleWinnerPossible: boolean; tiedOnPoints: boolean; requiresFavorableTiebreaker: boolean; scoreCanChangeSoleWinner: boolean } | null,
     necessaryWinners: null as Record<string, string> | null,
+    necessaryRemainingWinners: null as Record<string, string> | null,
   };
 }
 
@@ -103,6 +105,7 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
   const total = initial.every(Boolean) ? input.officialTotal ?? null : null;
   const cache = new Map<string, ReturnType<typeof firstPlacePossibilities>>();
   const overall = newSummary(entries);
+  const remaining = games.flatMap((game, index) => !results[game.id] ? [index] : []);
   const confirmedRemaining = games.flatMap((game, index) => !results[game.id] && resolveBracketGame(topology, game.id, results).teamIds.every(Boolean) ? [index] : []);
   const byGame = new Map(selected.map((index) => [index, new Map<string, ReturnType<typeof newSummary>>() ]));
 
@@ -121,6 +124,13 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
       row.clinchedShareOnPoints &&= rank === 1;
       row.clinchedOutrightOnPoints &&= outright;
       if (summary === overall && final.first.has(index)) {
+        // For planning across rounds, a specific winner can be necessary even
+        // when its opponent is not yet known. Keep the existing known-matchup
+        // field for consumers that require immediately determined fixtures.
+        if (!row.necessaryRemainingWinners) row.necessaryRemainingWinners = Object.fromEntries(remaining.map((i) => [games[i].id, winners[i]]));
+        else for (const i of remaining) {
+          if (row.necessaryRemainingWinners[games[i].id] !== winners[i]) delete row.necessaryRemainingWinners[games[i].id];
+        }
         if (!row.necessaryWinners) row.necessaryWinners = Object.fromEntries(confirmedRemaining.map((i) => [games[i].id, winners[i]]));
         else for (const i of confirmedRemaining) {
           if (row.necessaryWinners[games[i].id] !== winners[i]) delete row.necessaryWinners[games[i].id];
@@ -136,6 +146,15 @@ function calculate(input: Omit<ScenarioInput, "gameId">, gameIds: string[]) {
       if (rank === 1 && !row.exampleFirstOnPoints) {
         example ??= Object.fromEntries(games.flatMap(({ id }, i) => initial[i] ? [] : [[id, winners[i]]]));
         row.exampleFirstOnPoints = example;
+      }
+      // A first-on-points witness can lose the championship tiebreaker.
+      // Record a separate actual first-place witness from the same legal traversal.
+      if (summary === overall && final.first.has(index) &&
+        (!row.exampleFirstFinish || final.outright.has(index) && !row.exampleFirstFinish.soleWinnerPossible)) {
+        example ??= Object.fromEntries(games.flatMap(({ id }, i) => initial[i] ? [] : [[id, winners[i]]]));
+        row.exampleFirstFinish = { winners: example, soleWinnerPossible: final.outright.has(index),
+          tiedOnPoints: leaders.length > 1, requiresFavorableTiebreaker: total === null && !final.alwaysFirst.has(index),
+          scoreCanChangeSoleWinner: total === null && final.outright.has(index) && !final.alwaysOutright.has(index) };
       }
       const comparison = summary.headToHead[index];
       const margin = scores[subject] - scores[index];

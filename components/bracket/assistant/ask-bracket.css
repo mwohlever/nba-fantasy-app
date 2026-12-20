@@ -1,0 +1,36 @@
+/* Bracket-only assistant. Native modal top layer sits above the mobile nav. */
+.ask-bracket-trigger { color: #7dd3fc; background: rgba(56, 189, 248, .10); border: 1px solid rgba(56, 189, 248, .22); }
+.ask-bracket-trigger:hover { background: rgba(56, 189, 248, .18); }
+.ask-bracket-context-trigger { color: #0369a1; background: #e0f2fe; border-color: #bae6fd; }
+html:not(.dark) .ask-bracket-trigger { color: #075985; background: #e0f2fe; border-color: #bae6fd; }
+.ask-bracket-dialog { position: fixed; inset: auto 0 var(--ask-keyboard-offset, 0px); margin: 0 auto; width: 100%; max-width: 100%; height: min(85dvh, var(--ask-visible-height, 100dvh)); max-height: var(--ask-visible-height, 100dvh); padding: 0; border: 0; border-radius: 22px 22px 0 0; background: transparent; color: #f1f5f9; overflow: hidden; }
+.ask-bracket-dialog::backdrop { background: rgba(2, 6, 23, .58); }
+.ask-bracket-sheet { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #0f172a; border: 1px solid #334155; border-radius: inherit; }
+.ask-bracket-brand { color: #7dd3fc; background: #12334b; }
+.ask-bracket-muted { color: #94a3b8; }
+.ask-bracket-icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 11px; color: #cbd5e1; }
+.ask-bracket-icon-button:hover { background: #1e293b; }
+.ask-bracket-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid #334155; background: #1e293b; color: #cbd5e1; border-radius: 8px; padding: 4px 8px; }
+.ask-bracket-suggestion { border: 1px solid #334155; background: #172337; color: #e2e8f0; }
+.ask-bracket-suggestion:hover { border-color: #38bdf8; }
+.ask-bracket-user { color: #e0f2fe; background: #075985; }
+.ask-bracket-answer { color: #e2e8f0; background: #1e293b; }
+.ask-bracket-error { color: #fecaca; background: #3b1d27; }
+.ask-bracket-link { display: inline-flex; align-items: center; min-height: 36px; color: #7dd3fc; font-weight: 600; font-size: 12px; border: 1px solid #475569; border-radius: 8px; padding: 4px 8px; }
+.ask-bracket-composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.ask-bracket-input { border: 1px solid #475569; background: #020617; }
+.ask-bracket-input:focus-within { border-color: #38bdf8; }
+@media (min-width: 640px) {
+  .ask-bracket-dialog { inset: 12px 12px 12px auto; width: min(440px, calc(100vw - 24px)); height: auto; max-height: calc(100dvh - 24px); margin: 0; border-radius: 20px; }
+}
+html:not(.dark) .ask-bracket-dialog { color: #0f172a; }
+html:not(.dark) .ask-bracket-sheet { background: #fff; border-color: #cbd5e1; }
+html:not(.dark) .ask-bracket-muted { color: #64748b; }
+html:not(.dark) .ask-bracket-icon-button { color: #475569; }
+html:not(.dark) .ask-bracket-icon-button:hover { background: #f1f5f9; }
+html:not(.dark) .ask-bracket-chip, html:not(.dark) .ask-bracket-suggestion, html:not(.dark) .ask-bracket-answer { background: #f1f5f9; border-color: #cbd5e1; color: #0f172a; }
+html:not(.dark) .ask-bracket-input { background: #fff; border-color: #cbd5e1; }
+html:not(.dark) .ask-bracket-link { color: #075985; border-color: #bae6fd; }
+html:not(.dark) .ask-bracket-error { color: #991b1b; background: #fee2e2; }
+
+.ask-bracket-dialog .ask-bracket-input textarea { background: transparent; color: inherit; border: 0; line-height: 1.25; }

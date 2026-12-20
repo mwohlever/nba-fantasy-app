@@ -107,7 +107,7 @@ test('client identity rejects different games, entries, draft numbers and contes
 });
 
 // In-memory Supabase fixture executes the real contest access reader and implications loader.
-let tables, queries, activeLeague = 'league1', enabled = true;
+let tables, queries, activeLeague = 'league1', enabled = true, assistantUser = null;
 const admin = { from(table) {
   const filters = []; let orClause = null; let single = false;
   const query = {
@@ -134,12 +134,14 @@ Module._load = function(request, parent, isMain) {
       return cache.get(key);
     };
   } };
+  if (request === '@/lib/auth') return { getCurrentUser: async (options) => { assert.equal(options.readOnly, true); return assistantUser; } };
   if (request === '@/lib/supabaseAdmin') return { supabaseAdmin: admin };
   if (request === '@/lib/bracket/access') return { getBracketChallengeAccess: async () => enabled ? ({ context: { group: { id: activeLeague === 'league1' ? 'group1' : 'group2', name: 'Group', slug: 'group' }, canAdministerGroup: false }, league: { id: activeLeague, name: 'CFP', slug: 'cfp' } }) : null };
   return load.call(this, request, parent, isMain);
 };
 let probabilityProviderFixture = false;
 const { getBracketGameImplications } = require('../lib/bracket/gameImplications.server.ts');
+const { loadBracketAssistantTools } = require('../lib/bracket/assistant/access.server.ts');
 require('../lib/bracket/liveScores.server.ts');
 Module._load = load;
 Module._resolveFilename = resolve;
@@ -572,4 +574,65 @@ test("Chance to Win uses one authorized frozen cohort across Insights and Game C
     if (originalKey === undefined) delete process.env.CFBD_API_KEY;
     else process.env.CFBD_API_KEY = originalKey;
   }
+});
+
+function setupAssistant(locked = true) {
+  setup(locked);
+  assistantUser = user;
+  tables.bracket_competition_teams = ["A", "B", "C", "D"].map((id, seed) => ({
+    competition_id: 1, provider_team_id: id, display_name: id, abbreviation: id, seed: seed + 1,
+  }));
+}
+
+test("assistant read-only loader denies unauthenticated, disabled and other-Group access", async () => {
+  setupAssistant();
+  assistantUser = null;
+  assert.equal((await loadBracketAssistantTools("contest1")).status, "unauthenticated");
+  assert.equal(queries.length, 0);
+  assistantUser = user;
+  enabled = false;
+  assert.equal((await loadBracketAssistantTools("contest1")).status, "not_found");
+  assert.equal(queries.length, 0);
+  enabled = true;
+  assert.equal((await loadBracketAssistantTools("other-group")).status, "not_found");
+  assert.ok(!queries.includes("bracket_entries"));
+});
+
+test("assistant uses only owned or managed existing masters before lock, and never creates a draft", async () => {
+  setupAssistant(false);
+  const result = await loadBracketAssistantTools("contest1", { entryId: 1, game: "left" });
+  assert.equal(result.status, "available");
+  assert.deepEqual(result.tools.participants.map(row => row.ref), ["entry:2", "entry:3"]);
+  assert.equal(result.tools.run({ tool: "bracket_outlook", participant: "Josh" }).status, "clarification_required");
+  assert.equal(result.linkFor("entry:1", "bracket"), null);
+  assert.equal(result.linkFor("entry:2", "bracket"), "/bracket-challenge/contest1/bracket?entrantId=managed&bracket=1");
+  assert.equal(result.linkFor("entry:2", "game", "foreign"), null);
+  assert.equal(result.tools.run({ tool: "bracket_outlook", participant: "this bracket" }).options.length, 0);
+  assert.equal(result.tools.run({ tool: "find_picks" }).data.games[0].picks[0].bracket.ref, "entry:2");
+  assert.equal(tables.bracket_master_brackets.length, 3);
+  assert.equal(await result.verifyCurrent(), true);
+  tables.bracket_contests[0].status = "locked";
+  assert.equal(await result.verifyCurrent(), false);
+});
+
+test("assistant uses frozen Group picks, fails closed for pending snapshots, and detects changed authorization or results", async () => {
+  setupAssistant();
+  const result = await loadBracketAssistantTools("contest1", { entryId: 1, game: "left" });
+  assert.equal(result.status, "available");
+  assert.equal(result.tools.participants.length, 3);
+  assert.equal(result.tools.run({ tool: "bracket_outlook", participant: "this bracket" }).data.bracket.name, "Josh");
+  assert.ok(!queries.includes("bracket_master_picks"));
+  assert.equal(result.linkFor("entry:1", "game", "left"), "/bracket-challenge/contest1/live?entryId=1&gameId=left&tab=implications");
+  assert.equal(await result.verifyCurrent(), true);
+  tables.bracket_games[0].status = "final";
+  tables.bracket_games[0].winner_team_id = "A";
+  assert.equal(await result.verifyCurrent(), false);
+  setupAssistant();
+  tables.bracket_entries[2].picks_snapshot = null;
+  const pending = await loadBracketAssistantTools("contest1");
+  assert.equal(pending.status, "available");
+  assert.equal(pending.tools.participants.length, 0);
+  assert.equal(pending.tools.run({ tool: "find_picks" }).reason, "snapshot_pending");
+  activeLeague = "league2";
+  assert.equal(await pending.verifyCurrent(), false);
 });

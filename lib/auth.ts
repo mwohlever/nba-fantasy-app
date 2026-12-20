@@ -163,7 +163,7 @@ export async function deleteOtherUserSessions(userId: string) {
   }
 }
 
-export async function getCurrentUser(): Promise<AppUser | null> {
+export async function getCurrentUser(options: { readOnly?: boolean } = {}): Promise<AppUser | null> {
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
@@ -201,12 +201,13 @@ export async function getCurrentUser(): Promise<AppUser | null> {
   const session = data as unknown as SessionRow;
 
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    await supabaseAdmin
-      .from("user_sessions")
-      .delete()
-      .eq("id", session.id);
-
-    cookieStore.delete(SESSION_COOKIE_NAME);
+    if (!options.readOnly) {
+      await supabaseAdmin
+        .from("user_sessions")
+        .delete()
+        .eq("id", session.id);
+      cookieStore.delete(SESSION_COOKIE_NAME);
+    }
     return null;
   }
 
@@ -216,10 +217,12 @@ export async function getCurrentUser(): Promise<AppUser | null> {
 
   if (!relatedUser?.is_active) return null;
 
-  void supabaseAdmin
-    .from("user_sessions")
-    .update({ last_used_at: new Date().toISOString() })
-    .eq("id", session.id);
+  if (!options.readOnly) {
+    void supabaseAdmin
+      .from("user_sessions")
+      .update({ last_used_at: new Date().toISOString() })
+      .eq("id", session.id);
+  }
 
   return {
     id: relatedUser.id,

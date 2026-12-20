@@ -208,7 +208,7 @@ export function simulationStandings(state: SimulationState) {
 
 export type SimulationRatingsState = "available" | "missing" | "stale";
 
-function simulationForecast(state: SimulationState, conditionalGameIds: string[], preLock: boolean, ratingsState: SimulationRatingsState) {
+export function simulationForecast(state: SimulationState, conditionalGameIds: string[], preLock: boolean, ratingsState: SimulationRatingsState) {
   const now = Date.parse("2026-12-19T00:00:00Z");
   // Explicitly fictional strengths and season scoring histories; no provider access.
   const snapshot: ProbabilitySnapshot = { sport: "college_football", season: 2026, modelVersion: probabilityModelVersion,
@@ -225,7 +225,7 @@ function simulationForecast(state: SimulationState, conditionalGameIds: string[]
     snapshot: ratingsState === "missing" ? null : snapshot, venue: (game, teams) => cfpMatchupVenue(game, teams, seeds), conditionalGameIds, now });
 }
 
-function simulationProbabilityHistory(state: SimulationState): import("./probabilityHistory").ProbabilityHistoryPoint[] {
+export function simulationProbabilityHistory(state: SimulationState): import("./probabilityHistory").ProbabilityHistoryPoint[] {
   const frames = state.historyFrames ?? [{ results: state.results, championshipTotal: state.championshipTotal }];
   return frames.flatMap((frame, index) => {
     const historical = { ...state, ...frame, championshipTotal: frame.championshipTotal, phases: Object.fromEntries(Object.keys(frame.results).map((id) => [id, "official_final" as const])),
@@ -272,7 +272,7 @@ export const simulationPresets = [
   { id: "probability-shared", label: "Chance to Win · Identical picks and shared first" },
   { id: "default", label: "Original conflicting paths" }, { id: "standard", label: "Conflicting picks · standard CFP scoring" }, { id: "unanimous", label: "Everyone agrees; later picks split" },
   { id: "watch-upset", label: "Watch · A unique upset pick" }, { id: "quiet", label: "Low-impact early game" }, { id: "unique", label: "Unique championship pick threatened" },
-  { id: "opposed", label: "Opposing semifinal picks" }, { id: "shared", label: "Earn today; preserve a rival’s bigger path" },
+  { id: "strategy-quarterfinal", label: "Strategy · Quarterfinals (first round complete)" }, { id: "opposed", label: "Opposing semifinal picks" }, { id: "shared", label: "Earn today; preserve a rival’s bigger path" },
   { id: "eliminated", label: "Viewed pick already eliminated" }, { id: "upset", label: "Major upset and lost future picks" },
   { id: "championship", label: "Championship: split contest" }, { id: "complete", label: "Completed tournament and final positions" },
   { id: "story-finalists", label: "Insights · Shared champion, unique finalist" },
@@ -346,7 +346,15 @@ export function loadSimulationPreset(preset: string, revision = 0) {
   let gameId = "r1-1", entryId = preset === "unique" ? 2 : preset === "watch-upset" ? 3 : 1;
   if (preset === "eliminated" || preset === "story-indirect") { state = transitionSimulation(state, "r1-1", "official_final", "sim-team-9"); gameId = "qf-1"; entryId = 2; }
   if (preset === "upset") { state = transitionSimulation(state, "r1-1", "official_final", "sim-team-9"); entryId = 2; }
-  if (preset === "opposed") { state = prepareSimulationMatchup(state, "sf-1", 1); gameId = "sf-1"; }
+  if (preset === "opposed") {
+    state = prepareSimulationMatchup(state, "sf-1", 1);
+    state = prepareSimulationMatchup(state, "sf-2", 1);
+    gameId = "sf-1";
+  }
+  if (preset === "strategy-quarterfinal") {
+    for (const id of ["qf-1", "qf-2", "qf-3", "qf-4"]) state = prepareSimulationMatchup(state, id, 1);
+    gameId = "qf-1";
+  }
   if (preset === "championship" || preset === "complete") {
     state = prepareSimulationMatchup(state, "champ", 4); gameId = "champ";
     if (preset === "complete") state = transitionSimulation(state, "champ", "official_final", "sim-team-2");

@@ -37,7 +37,7 @@ function outlook(row?: Standing) {
 
 // Call out a better outcome only when its finish bounds and first-place
 // opportunities are no worse and at least one of them improves.
-function improves(a: Standing, b: Standing) {
+export function improvesCompetitionStanding(a: Standing, b: Standing) {
   return Number(a.canFinishFirst) >= Number(b.canFinishFirst) &&
     Number(a.canWinOutright) >= Number(b.canWinOutright) &&
     Number(a.clinchedShare) >= Number(b.clinchedShare) &&
@@ -116,8 +116,8 @@ export function buildInsightsOverview({ context, perspective, topology, results,
       // Small late changes to rank bounds can matter once bracket points are on
       // the board. Early recommendations need a first-place change or a real pick stake.
       if (left && right) {
-        const [better, worse, winner] = improves(left, right) ? [left, right, branches[0].teamId] as const
-          : improves(right, left) ? [right, left, branches[1].teamId] as const : [null, null, null] as const;
+        const [better, worse, winner] = improvesCompetitionStanding(left, right) ? [left, right, branches[0].teamId] as const
+          : improvesCompetitionStanding(right, left) ? [right, left, branches[1].teamId] as const : [null, null, null] as const;
         if (better && worse && winner) {
           const first = better.canFinishFirst !== worse.canFinishFirst || better.canWinOutright !== worse.canWinOutright ||
             better.clinchedShare !== worse.clinchedShare || better.clinchedOutright !== worse.clinchedOutright;

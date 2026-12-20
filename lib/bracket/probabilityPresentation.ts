@@ -62,10 +62,10 @@ export function placementFocus(entry: import("./competitionProbability").EntryPr
   return null;
 }
 
-export function conditionalPlacementSwing(forecast: ProbabilityResult | undefined, entryId: number | null, gameId: string, eliminated: boolean) {
+export function conditionalPlacementSwing(forecast: ProbabilityResult | undefined, entryId: number | null, gameId: string, eliminated: boolean, requestedMetric?: PlacementMetric) {
   if (forecast?.status !== "available" || entryId === null) return null;
   const entry = forecast.entries.find((row) => row.entryId === entryId);
-  const focus = entry && placementFocus(entry, eliminated);
+  const focus = entry && (requestedMetric ?? placementFocus(entry, eliminated));
   if (!entry || !focus) return null;
   const outcomes = forecast.conditional.find((game) => game.gameId === gameId)?.outcomes;
   function swingFor(metric: PlacementMetric) {
@@ -79,6 +79,7 @@ export function conditionalPlacementSwing(forecast: ProbabilityResult | undefine
     return { metric, current, better: chances[0], worse: chances[1], swing: chances[0].chance-chances[1].chance };
   }
   const primary = swingFor(focus);
+  if (requestedMetric) return primary;
   // If second place is technically possible but this game barely affects it,
   // a substantial third-place swing is a more useful rooting interest.
   if (eliminated && focus === "top2" && (primary?.swing ?? 0) < .08) {
