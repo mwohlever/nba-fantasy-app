@@ -507,7 +507,7 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
               },
               {
                 href: bracketRoutes!.leaderboard,
-                label: "Leaderboard",
+                label: "Standings",
                 icon: "▦",
               },
               {
@@ -531,7 +531,7 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
               {
                 href: unresolvedBracketHref("leaderboard", bracketFallbackSearch),
                 disabled: false,
-                label: "Leaderboard",
+                label: "Standings",
                 icon: "▦",
               },
               {
@@ -1163,13 +1163,12 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
 
   function mobileLinkLabel(label: string) {
     if (!isBracketChallenge) return label;
-    if (label === "Leaderboard") return "Ranks";
     if (label === "Live Scores") return "Live";
     return label;
   }
 
-  function mobileLinkClass(href: string, disabled = false) {
-    const horizontalPadding = isBracketChallenge ? "px-1" : "px-2";
+  function mobileLinkClass(href: string, disabled = false, label?: string) {
+    const horizontalPadding = isBracketChallenge ? ["Standings", "Insights"].includes(label ?? "") ? "px-1 max-[359px]:px-0" : "px-1" : "px-2";
     if (disabled) {
       return `app-mobile-nav-item app-mobile-nav-disabled flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl ${horizontalPadding} py-0.5 text-xs font-medium text-slate-400 opacity-65`;
     }
@@ -1779,7 +1778,7 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
             : isNbaSkins
                 ? "grid-cols-4"
                 : isBracketChallenge
-                  ? "grid-cols-5"
+                  ? "grid-cols-5 max-[359px]:grid-cols-[1fr_1.2fr_1fr_1fr_1fr]"
                 : activeSport === "nfl" || activeSport === "golf" || activeSport === "nba" ? "grid-cols-5" : "grid-cols-4"
           }`}
         >
@@ -1788,7 +1787,7 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
               <span
                 key={link.label}
                 aria-disabled="true"
-                className={mobileLinkClass(link.href, true)}
+                className={mobileLinkClass(link.href, true, link.label)}
               >
                 <span className="app-mobile-nav-icon text-lg leading-none">{link.icon}</span>
                 <span className="app-mobile-nav-label">{mobileLinkLabel(link.label)}</span>
@@ -1803,7 +1802,7 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
                 }
                 prefetch={shouldPrefetchMobileLink(link.href)}
                 aria-label={isBracketChallenge ? link.label : undefined}
-                className={mobileLinkClass(link.href)}
+                className={mobileLinkClass(link.href, false, link.label)}
               >
                 <span className="app-mobile-nav-icon text-lg leading-none">{link.icon}</span>
                 <span className="app-mobile-nav-label">{mobileLinkLabel(link.label)}</span>

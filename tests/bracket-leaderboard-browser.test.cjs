@@ -47,6 +47,7 @@ test("compact leaderboard rows expand independently and preserve selection throu
       await page.goto(base + "/bracket-challenge/" + contestId);
       const standings = page.getByRole("group", { name: "Bracket standings" });
       await standings.waitFor();
+      await page.getByRole("heading", { name: "Standings", exact: true }).waitFor();
       const row = name => standings.locator("details").filter({ has: page.locator("summary").getByText(name, { exact: true }) });
       assert.equal(await standings.locator("details").count(), 3);
       assert.equal(await standings.locator("details[open]").count(), 0);
@@ -75,6 +76,7 @@ test("compact leaderboard rows expand independently and preserve selection throu
       locked = false;
       await page.reload();
       await page.getByText("Bracket participation is visible; picks remain private until lock.", { exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Standings", exact: true }).waitFor();
       assert.equal(await page.getByRole("group", { name: "Bracket standings" }).count(), 0);
       const other = page.locator("details").filter({ has: page.locator("summary").getByText("Jordan", { exact: true }) });
       await other.locator("summary").click();
@@ -87,4 +89,37 @@ test("compact leaderboard rows expand independently and preserve selection throu
       await page.close();
     }
   } finally { await browser.close(); }
+});
+
+test("March Madness uses the shared Standings label at both mobile widths", {
+  skip: !(modulePath && base) && "Set Chromium and Dev URL", timeout: 120000,
+}, async () => {
+  const browser = await require(modulePath).chromium.launch({ executablePath: process.env.BRACKET_CHROMIUM_PATH });
+  try {
+    const contestId = "march-madness-fixture";
+    const group = { id: "fixture-group", name: "Fixture Group", slug: "fixture", isActive: true };
+    const league = { id: "fixture-league", sportKey: "bracket_challenge", isEnabled: true, settings: {} };
+    const context = { group, membership: { id: "member", role: "member", isActive: true }, leagues: [league] };
+    for (const width of [320,390]) {
+      const page = await browser.newPage({ viewport:{width,height:844},isMobile:true,hasTouch:true });
+      await page.route("**/api/**",async route=>{
+        const path=new URL(route.request().url()).pathname;
+        let data={};
+        if(path==="/api/groups/context")data={context,groups:[]};
+        if(path.endsWith("/competitions"))data={group,league,competitions:[{competition:{id:1,season:2027,sportKey:"mens_college_basketball",formatKey:"ncaa_mens",status:"open",startsAt:null},contest:{contestId,contestStatus:"locked"}}]};
+        if(path.endsWith("/leaderboard"))data={detail:{group,contest:{status:"locked",maxBracketsPerEntrant:1,rulesSnapshot:{}},competition:{id:1,season:2027,name:"March Madness fixture",formatKey:"ncaa_mens"}},picksVisible:true,poolVisibility:"available",rounds:[],participation:[],standings:[],personalSummary:{totalBrackets:0,completeBrackets:0}};
+        await route.fulfill({json:data}).catch(()=>{});
+      });
+      await page.goto(base+"/bracket-challenge/"+contestId);
+      await page.getByRole("heading",{name:"Standings",exact:true}).waitFor();
+      const nav=page.locator(".app-mobile-bottom-nav");
+      const standings=nav.getByRole("link",{name:"Standings",exact:true});
+      assert.equal(await standings.getAttribute("href"),"/bracket-challenge/"+contestId);
+      assert.equal(await standings.locator(".app-mobile-nav-label").evaluate(el=>el.scrollWidth<=el.clientWidth&&getComputedStyle(el).fontSize==="12px"),true);
+      assert.equal(await nav.evaluate(n=>Math.min(n.getBoundingClientRect().bottom,visualViewport.height)-n.getBoundingClientRect().top),71);
+      assert.deepEqual(await nav.locator(".app-mobile-nav-label").evaluateAll(labels=>labels.filter(el=>el.scrollWidth>el.clientWidth).map(el=>el.textContent)),[]);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.close();
+    }
+  }finally{await browser.close();}
 });

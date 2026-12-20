@@ -174,7 +174,7 @@ export default function BracketChallengeHomePage() {
                 <Link href={`/bracket-challenge/${contestId}/bracket`} className="rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-400">Go to bracket</Link>
               </div>
               <p className="mt-3 text-sm font-semibold text-slate-300">{personalCompletion}</p>
-              <div className="mt-7"><h2 className="text-xl font-black text-white">Leaderboard</h2><p className="mt-1 text-sm text-slate-400">{data.poolVisibility === "freezing" ? "Frozen brackets are being prepared. Pool standings will appear when every entry is ready." : "Bracket participation is visible; picks remain private until lock."}</p></div>
+              <div className="mt-7"><h2 className="text-xl font-black text-white">Standings</h2><p className="mt-1 text-sm text-slate-400">{data.poolVisibility === "freezing" ? "Frozen brackets are being prepared. Pool standings will appear when every entry is ready." : "Bracket participation is visible; picks remain private until lock."}</p></div>
               <div className={`mt-4 divide-y divide-slate-800 border-y border-slate-800 ${participationScroll}`}>
                 {data.participation.length ? data.participation.map((entry) =>
                   <ExpandableExplanation key={`${contestId}:${entry.entryId}`} rowClassName="py-2" detailClassName="pl-10 text-slate-400"
@@ -197,7 +197,7 @@ export default function BracketChallengeHomePage() {
             </>
           ) : (
             <>
-              <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-black text-white">Leaderboard</h2><p className="mt-1 text-sm text-slate-400">{data.championshipTotal != null
+              <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-black text-white">Standings</h2><p className="mt-1 text-sm text-slate-400">{data.championshipTotal != null
                 ? `Official championship total: ${data.championshipTotal}. Closest predictions break ties on bracket points.`
                 : tiebreakerEnabled ? "Equal points share a rank until an official championship total is available." : "Equal points share a rank."}</p></div><Link href={`/bracket-challenge/${contestId}/bracket`} className="text-sm font-bold text-blue-300 transition hover:text-blue-200">My bracket</Link></div>
               <div role="group" aria-label="Bracket standings" className="mt-4 divide-y divide-slate-800 border-y border-slate-800">

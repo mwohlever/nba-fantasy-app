@@ -81,11 +81,11 @@ test("Bracket Profile uses only authorized contest context for nav and return pa
 test("Bracket Challenge contest navigation has five canonical destinations and no More tab", () => {
   const nav = read("components/AppNav.tsx");
   assert.match(nav, /href: "\/bracket-challenge",\s*label: "Home"/);
-  assert.match(nav, /href: bracketRoutes!\.leaderboard,\s*label: "Leaderboard"/);
+  assert.match(nav, /href: bracketRoutes!\.leaderboard,\s*label: "Standings"/);
   assert.match(nav, /href: bracketRoutes!\.bracket,\s*label: "Bracket"/);
   assert.match(nav, /href: bracketRoutes!\.liveScores,\s*label: "Live Scores"/);
   assert.match(nav, /href: bracketRoutes!\.insights, label: "Insights"/);
-  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-5"/);
+  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-5(?: [^"]+)?"/);
   assert.match(nav, /!isNcaaPickEm && !isNbaSkins && !isBracketChallenge && mobileMoreOpen/);
   assert.match(nav, /!isNcaaPickEm && !isNbaSkins && !isBracketChallenge \? \(/);
 });
@@ -101,7 +101,7 @@ test("Bracket Challenge Home keeps five actionable tabs while contest context re
   assert.match(nav, /link\.disabled \? \(/);
   assert.match(nav, /aria-disabled="true"/);
   assert.doesNotMatch(nav, /isBracketChallenge && !bracketContestId\) \? \(/);
-  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-5"/);
+  assert.match(nav, /isBracketChallenge\s*\? "grid-cols-5(?: [^"]+)?"/);
   assert.doesNotMatch(nav, /app-bracket-challenge-mobile-nav/);
   assert.match(css, /\.app-mobile-bottom-nav\s*\{[^}]*env\(safe-area-inset-bottom/);
   assert.match(css, /\.app-mobile-nav-label\s*\{[^}]*text-overflow: ellipsis/);

@@ -162,6 +162,31 @@ test("contest Insights has five mobile tabs and keeps selected bracket in Game C
     assert.deepEqual(dimensions, { height: 89, visibleHeight: 71 });
     assert.deepEqual(await nav.locator(".app-mobile-nav-item").evaluateAll((rows) => [...new Set(rows.map((el) => el.getBoundingClientRect().height))]), [42]);
     assert.deepEqual(await nav.locator(".app-mobile-nav-label").evaluateAll((rows) => rows.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent)), []);
+    // Both mobile widths retain the standard height, font and a full label.
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 780 });
+      const measured = await nav.getByRole("link", { name: "Standings", exact: true }).locator(".app-mobile-nav-label").evaluate(el => {
+        const range = document.createRange(); range.selectNodeContents(el);
+        const text = range.getBoundingClientRect(), label = el.getBoundingClientRect();
+        const link = el.closest("a").getBoundingClientRect();
+        return { font: getComputedStyle(el).fontSize, textWidth: text.width, labelWidth: label.width, linkWidth: link.width,
+          height: link.height, fits: text.left >= link.left && text.right <= link.right && el.scrollWidth <= el.clientWidth };
+      });
+      assert.equal(measured.font, "12px");
+      assert.equal(measured.height, 42);
+      assert.equal(measured.fits, true);
+      assert.deepEqual(await nav.locator(".app-mobile-nav-label").evaluateAll(rows => rows.filter(el => el.scrollWidth > el.clientWidth).map(el => el.textContent)), []);
+      assert.ok(await nav.locator(".app-mobile-nav-label").evaluateAll(labels => {
+        const textBoxes = labels.map(label => { const range = document.createRange(); range.selectNodeContents(label); return range.getBoundingClientRect(); });
+        return labels.every(label => getComputedStyle(label).whiteSpace === "nowrap") &&
+          textBoxes.every((box,index) => index === 0 || textBoxes[index-1].right <= box.left);
+      }));
+
+      assert.equal(await nav.evaluate(n => Math.min(n.getBoundingClientRect().bottom, visualViewport.height) - n.getBoundingClientRect().top), 71);
+      console.log("Standings", width, measured);
+    }
+    await page.setViewportSize({ width: 320, height: 780 });
+
     await panel.getByRole("button", { name: "Competition", exact: true }).click();
     await panel.getByRole("heading", { name: "Championship picks" }).waitFor();
     const chance = panel.getByRole("region", { name: "Chance to Win" });

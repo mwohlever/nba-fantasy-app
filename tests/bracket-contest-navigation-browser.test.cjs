@@ -99,7 +99,7 @@ test("Bracket navigation restores validated contest context across sessions, spo
     await page.setViewportSize({ width: 1024, height: 844 });
     const desktop = page.locator(".app-desktop-nav");
     await desktop.waitFor();
-    const desktopLinks = ["Leaderboard", "Bracket", "Live Scores", "Insights"];
+    const desktopLinks = ["Standings", "Bracket", "Live Scores", "Insights"];
     for (const label of desktopLinks) assert.equal(await desktop.getByRole("link", { name: label, exact: true }).count(), 1);
     assert.equal(await desktop.getByRole("link", { name: "Insights", exact: true }).getAttribute("href"), "/bracket-challenge/a-alternate/insights");
     await page.setViewportSize({ width: 390, height: 844 });
