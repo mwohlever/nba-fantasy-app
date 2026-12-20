@@ -206,10 +206,29 @@ export function evidenceFacts(tools: Tools, question: AssistantQuestion, result:
     case "compare_brackets": {
       const comparison = data as Comparison;
       const a = voice(comparison.left.bracket.ref), b = voice(comparison.right.bracket.ref);
-      add("pick", `${a.name} and ${b.subject} agree on ${comparison.matchingSelections} picks and differ on ${comparison.differingPicks.length}${comparison.bothUnmade ? `. Both left ${comparison.bothUnmade} unmade` : ""}.`);
-      for (const row of comparison.differingPicks) add("pick", `${roundName(row.round)}: ${a.subject} picked ${school(row.leftPick)}, while ${b.subject} picked ${school(row.rightPick)}.`, link(comparison.left.bracket.ref, "game", row.gameId));
       const head = comparison.finalPointsHeadToHead;
-      if (head) add("exact", `On final bracket points, ${a.possessive} margin over ${b.subject} can range from ${head.minMargin} to ${head.maxMargin} points. ${head.canTie ? "A points tie is possible." : "A points tie is impossible."}`);
+      let marginDetail: string | undefined;
+      if (head) {
+        const outcome = head.canLead
+          ? head.canTrail || head.canTie ? `${a.name} can still finish ahead of ${b.subject} on bracket points, but it isn't guaranteed.` : `${a.name} will finish ahead of ${b.subject} on bracket points in every legal remaining outcome.`
+          : head.canTie ? `${a.name} can at best tie ${b.subject} on bracket points${comparison.left.championshipTiebreaker && comparison.right.championshipTiebreaker ? "; the championship tiebreaker may matter" : ""}.` : `${a.name} cannot finish ahead of or tie ${b.subject} on bracket points.`;
+        const details = /\b(?:margin|range|by how much|how many points|point difference)\b/i.test(userQuestion) || !userQuestion;
+        const margin = `${a.possessiveStart} final points margin can range from ${head.minMargin} to ${head.maxMargin}. ${head.canTie ? "A points tie is possible." : "A points tie is impossible."}`;
+        add("exact", outcome + (details ? ` ${margin}` : ""));
+        if (!details) marginDetail = `${outcome} ${margin}`;
+      }
+      // Lead with actionable opposed picks in remaining, determined matchups.
+      const opposed = comparison.differingPicks.filter(row => {
+        const game = tools.games.find(item => item.gameId === row.gameId);
+        return game && game.status !== "final" && row.leftPick && row.rightPick &&
+          game.teams.every(Boolean) && game.teams.some(team => team?.id === row.leftPick) && game.teams.some(team => team?.id === row.rightPick);
+      });
+      for (const row of opposed) {
+        add("pick", `In ${match(row.gameId)}, ${a.subject} picked ${school(row.leftPick)} and ${b.subject} picked ${school(row.rightPick)}. A ${school(row.leftPick)} win would be a correct pick for ${a.subject} and a missed pick for ${b.subject}.`, link(comparison.left.bracket.ref, "game", row.gameId));
+      }
+      add("pick", `${a.name} and ${b.subject} agree on ${comparison.matchingSelections} picks and differ on ${comparison.differingPicks.length}${comparison.bothUnmade ? `. Both left ${comparison.bothUnmade} unmade` : ""}.`);
+      for (const row of comparison.differingPicks.filter(row => !opposed.includes(row))) add("pick", `${roundName(row.round)}: ${a.subject} picked ${school(row.leftPick)}, while ${b.subject} picked ${school(row.rightPick)}.`, link(comparison.left.bracket.ref, "game", row.gameId));
+      if (marginDetail) add("exact", marginDetail);
       add("unavailable", "Whether both brackets can share 1st after the championship tiebreaker has not been calculated.");
       if (comparison.left.frozenPrediction !== null || comparison.right.frozenPrediction !== null) add("score", `Championship predictions: ${a.subject} ${comparison.left.frozenPrediction ?? "none"}, ${b.subject} ${comparison.right.frozenPrediction ?? "none"}.`);
       break;

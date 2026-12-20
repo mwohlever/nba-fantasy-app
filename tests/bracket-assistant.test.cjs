@@ -873,3 +873,121 @@ test("assistant uses unambiguous conversational team names in evidence, direct a
   assert.equal(qualified.teamName("1006"),"Miami");
   assert.equal(qualified.teamName("1012"),"Miami (OH)");
 });
+
+test("rivalry comparison leads with the legal head-to-head outlook and current opposing picks", async () => {
+  const {tools}=fixture("opposed");
+  const comparison={tool:"compare_brackets",left:"me",right:"Jordan"};
+  const {evidenceFacts}=require("../lib/bracket/assistant/evidence.ts");
+  const result=tools.run(comparison);
+  assert.equal(result.status,"available");
+  const evidence=evidenceFacts(tools,comparison,result,"But I'll be able to beat Jordan, right? That's imperative.");
+  assert.match(evidence[0].text,/You can still finish ahead of Jordan on bracket points/);
+  assert.doesNotMatch(evidence[0].text,/margin|range/);
+  assert.ok(evidence.some(f=>f.text.includes("Forest Owls")&&f.text.includes("River Rebels")&&f.text.includes("correct pick")));
+  const margin=evidenceFacts(tools,comparison,result,"What is my possible margin over Jordan?");
+  assert.match(margin[0].text,/final points margin can range/);
+  const answer=await ask(tools,"But I'll be able to beat Jordan, right? That's imperative.",[
+    call("compare_brackets",{left:"me",right:"Jordan"}),
+    input=>{
+      const facts=returnedFacts(input);
+      const lead=facts.find(f=>f.kind==="exact"&&f.text.includes("finish ahead"));
+      const picks=facts.find(f=>f.kind==="pick"&&f.text.includes("correct pick"));
+      return proposed("You've still got a shot at beating Jordan! Root for Forest Owls against River Rebels — you picked opposite winners.",[lead.id,picks.id]);
+    },
+    verdict(true),
+  ],{currentGame:"sf-1"});
+  assert.match(answer.result.text,/still got a shot at beating Jordan/);
+  const fallback=await ask(tools,"Can I beat Jordan?",[
+    call("compare_brackets",{left:"me",right:"Jordan"}),
+    input=>{
+      const facts=returnedFacts(input);
+      return proposed("You're guaranteed to beat Jordan by 999 points!",[facts[0].id,facts[1].id]);
+    },
+  ],{currentGame:"sf-1"});
+  assert.match(fallback.result.text,/You can still finish ahead/);
+  assert.doesNotMatch(fallback.result.text,/999|margin can range/);
+});
+
+test("natural rivalry banter retains authorized topic across reactions and returns to fresh facts",async()=>{
+  const {tools}=fixture("opposed");
+  const scope={userId:"owner",groupId:"fixture-group",contestId:"fixture",privacy:"frozen"};
+  const secret="x".repeat(40);
+  const factual=await ask(tools,"Can I beat Jordan?",[
+    call("compare_brackets",{left:"me",right:"Jordan"}),
+    input=>{const facts=returnedFacts(input);return finalAnswer([facts[0].id,facts[1].id]);},
+  ],{currentGame:"sf-1"});
+  let prior=[factual.result.turn];
+  const reactions=[
+    ["He will go down!","That's the spirit! Jordan better watch out. 😂"],
+    ["Well, that was brutal.","Oof, that's the kind of game that hurts."],
+    ["LET'S GO!","Love the energy!"],
+    ["So you're saying there's a chance?!","Cue the dramatic sports montage!"],
+    ["Sure, nothing could possibly go wrong.","Ha! Famous last words in a bracket challenge."],
+  ];
+  for(const [question,reply] of reactions){
+    const result=await ask(tools,question,[proposed(reply),input=>{
+      const review=JSON.parse(input.input[0].content);
+      assert.equal(review.conversational,true);
+      assert.ok(review.prior.some(turn=>turn.question==="Can I beat Jordan?"));
+      assert.ok(review.priorVerifiedFacts.some(fact=>fact.text.includes("Jordan")));
+      return verdict(true);
+    }],{prior,currentGame:"sf-1"});
+    assert.equal(result.result.text,reply);
+    assert.equal(result.result.turn.conversational,true);
+    assert.equal(result.result.usage.calls,2);
+    assert.deepEqual(result.result.turn.calls,[]);
+    prior=readContinuation(writeContinuation([...prior,result.result.turn],scope,secret),scope,secret);
+    assert.equal(prior.length,2);
+    assert.equal(prior[0].question,"Can I beat Jordan?");
+  }
+  const follow=await ask(tools,"What if my champion loses?",[select(fact=>fact.kind==="exact"&&fact.text.includes("eliminated from 1st"))],{prior,currentGame:"sf-1"});
+  assert.match(follow.result.text,/eliminated from 1st/);
+  assert.equal(follow.result.turn.calls[0].tool,"game_implications");
+  const bad=await ask(tools,"He will go down!",[proposed("Jordan is definitely eliminated."),verdict(false)],{prior,currentGame:"sf-1"});
+  assert.equal(bad.result.kind,"unsupported");
+  const number=await ask(tools,"He will go down!",[proposed("Jordan has a 99% chance of losing.")],{prior,currentGame:"sf-1"});
+  assert.equal(number.result.kind,"unsupported");
+  const hidden=await ask(tools,"He will go down!",[proposed("Casey has no chance.")],{prior,currentGame:"sf-1"});
+  assert.equal(hidden.result.kind,"unsupported");
+});
+
+test("celebration after a new result does not reuse stale factual evidence, and review limits remain explicit",async()=>{
+  const {tools}=fixture("probability-history");
+  const previous=await ask(fixture("opposed").tools,"Can I beat Jordan?",[
+    call("compare_brackets",{left:"me",right:"Jordan"}),
+    input=>finalAnswer([returnedFacts(input)[0].id]),
+  ],{currentGame:"sf-1"});
+  const celebration=await ask(tools,"We did it!",[proposed("That's worth celebrating! 🏈"),input=>{
+    const review=JSON.parse(input.input[0].content);
+    assert.equal(review.conversational,true);
+    assert.deepEqual(review.priorVerifiedFacts,[]);
+    return verdict(true);
+  }],{prior:[previous.result.turn]});
+  assert.equal(celebration.result.text,"That's worth celebrating! 🏈");
+  assert.deepEqual(celebration.result.turn.calls,[]);
+  const limited=await ask(tools,"What a ride!",[proposed("Haha, what a roller coaster!")],{config:{...config,reserve:config.reserve/4}});
+  assert.match(limited.result.text,/remaining spending limit/);
+  assert.equal(limited.result.usage.calls,1);
+  assert.equal(limited.result.kind,"unsupported");
+  assert.ok(limited.result.usage.charged<=config.reserve/4);
+});
+
+test("a conversational model response with fresh evidence still receives full factual checks",async()=>{
+  const {tools}=fixture("opposed");
+  const result=await ask(tools,"Could I beat Jordan? Tell me I've got a shot!",[
+    call("compare_brackets",{left:"me",right:"Jordan"}),
+    input=>{
+      const fact=returnedFacts(input).find(f=>f.kind==="exact"&&f.text.includes("finish ahead"));
+      return responseWith([{type:"message",content:[{type:"output_text",text:JSON.stringify({
+        kind:"conversation",prose:"You've still got a shot at beating Jordan on bracket points!",facts:[fact.id],links:[],paragraphBreaks:[],
+      })}]}]);
+    },input=>{
+      const review=JSON.parse(input.input[0].content);
+      assert.equal(review.conversational,false);
+      assert.ok(review.evidence.some(f=>f.text.includes("finish ahead")));
+      return verdict(true);
+    },
+  ],{currentGame:"sf-1"});
+  assert.match(result.result.text,/still got a shot at beating Jordan/);
+  assert.equal(result.result.turn.conversational,undefined);
+});
