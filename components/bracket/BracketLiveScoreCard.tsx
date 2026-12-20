@@ -21,6 +21,7 @@ export type BracketLiveScoreCardGame = {
   gameOrder: number;
   scheduledAt: string | null;
   officialStatus: string;
+  completedAt?: string | null;
   scoringPending?: boolean;
   site?: string | null;
   officialScore?: { homeTeamId: string; awayTeamId: string; homeScore: number; awayScore: number } | null;

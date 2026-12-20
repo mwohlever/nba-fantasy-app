@@ -148,7 +148,7 @@ function approvedProse(response: ProviderResponse) {
 /** Does not perform billing admission itself. Only call after reserving the entire turn. */
 export async function runAssistantTurn(options: {
   tools: Tools; viewedBracket?: string; currentGame?: string; currentPage?: string; question: string; prior: ConversationTurn[];
-  config: Pick<AssistantConfig,"model"|"reserve"> & Partial<Pick<AssistantConfig,"effort">>; provider: AssistantProvider;
+  config: Pick<AssistantConfig,"model"|"reserve"> & Partial<Pick<AssistantConfig,"effort"|"serviceTier">>; provider: AssistantProvider;
   signal: AbortSignal; verifyCurrent: () => Promise<boolean>; trace?: AssistantTrace;
 }): Promise<TurnAnswer> {
   const { tools, config, provider, signal } = options;
@@ -202,7 +202,21 @@ export async function runAssistantTurn(options: {
   const rivalQuestion = /^who should i be worried about[?! .]*$/i.test(options.question.trim()) && options.currentGame;
   const indirectRooting = /^why would i root against my own pick[?! .]*$/i.test(options.question.trim()) && options.currentGame;
   const strategyPrefetch = !forcedCondition && /^(?:what(?:'s| is) my best path (?:to victory|to win|to winning)|what needs to happen for me to win|who should i root for in (?:the )?remaining games|how can i (?:still )?finish (?:in (?:the )?)?top[ -]?[23]|give me (?:one|an|a) (?:possible |example |winning )?path (?:to winning|to win|to victory))[?! .]*$/i.test(options.question.trim());
-  const prefetch = strategyPrefetch || (forcedCondition && (ownSubject || /who benefits/i.test(options.question) || namedMatches.length === 1)) || rivalQuestion || indirectRooting;
+  // Only unambiguous question shapes use the existing evidence tool directly.
+  // Contextual follow-ups and more complex requests still go through AI planning.
+  const simplePick = /^who picked ([a-z0-9 .&'-]{1,60})[?!]*$/i.exec(options.question.trim())?.[1]?.trim();
+  const matchingTeam = simplePick ? tools.matchingTeams(simplePick) : [];
+  const matchingGames = matchingTeam.length === 1 ? tools.games.filter((game) => game.teams.every(Boolean) &&
+    game.teams.some((team) => team?.id === matchingTeam[0].providerTeamId)) : [];
+  const upcomingMatches = matchingGames.filter((game) => game.status !== "final");
+  const pickGame = matchingGames.find((game) => game.gameId === options.currentGame) ??
+    (upcomingMatches.length === 1 ? upcomingMatches[0] : matchingGames.length === 1 ? matchingGames[0] : undefined);
+  const simpleOutlook = /^(?:am i eliminated|what(?:'s| is) my chance of (?:finishing|winning|coming in) (?:first|1st))[?! .]*$/i.test(options.question.trim());
+  const simpleRooting = /^who should i root for(?: tonight| today)?[?! .]*$/i.test(options.question.trim());
+  const directTool: AssistantQuestion | undefined = simpleOutlook && !forcedCondition ? { tool: "bracket_outlook", participant: "me" }
+    : simpleRooting && !forcedCondition ? { tool: "rooting_interests", participant: "me" }
+    : simplePick && pickGame ? { tool: "find_picks", team: simplePick, game: pickGame.gameId } : undefined;
+  const prefetch = Boolean(directTool) || strategyPrefetch || (forcedCondition && (ownSubject || /who benefits/i.test(options.question) || namedMatches.length === 1)) || rivalQuestion || indirectRooting;
   const toolCache = new Map<string, ReturnType<typeof collectUncached>>();
   function collect(question: AssistantQuestion, condition?: GameCondition) {
     const key = JSON.stringify([question, condition]);
@@ -241,16 +255,19 @@ export async function runAssistantTurn(options: {
     return returned;
   }
   async function requestModel(request: ProviderInput) {
-    const worstCall = maxReservation(config.model) / assistantLimits.maxCalls;
+    const worstCall = maxReservation(config.model, config.serviceTier) / assistantLimits.maxCalls;
     if (usage.charged + worstCall > config.reserve) throw Error("Turn budget exhausted");
     if (Buffer.byteLength(JSON.stringify(request)) > assistantLimits.maxPayloadBytes) throw new Error("Payload too large");
     usage.uncertain = true;
+    // Verify before sending evidence to either provider endpoint. The
+    // immutable evidence is checked again before delivery.
+    if (signal.aborted || !await verifyCurrent() || signal.aborted) throw new Error("Stale context");
     const countStart = performance.now();
     const count = await provider.count(request, signal);
     trace("token_count", performance.now() - countStart);
     if (!Number.isSafeInteger(count) || count < 0 || count > assistantLimits.countTokenAllowance) throw new Error("Invalid input token count");
     usage.countTokens += count;
-    usage.charged += countAllowanceCost(config.model, count);
+    usage.charged += countAllowanceCost(config.model, count, config.serviceTier);
     usage.uncertain = false;
     if (count > assistantLimits.maxInputTokens) throw new Error("Input too large");
     if (signal.aborted || !await verifyCurrent() || signal.aborted) throw new Error("Stale context");
@@ -262,7 +279,7 @@ export async function runAssistantTurn(options: {
     const tokens = response.usage;
     if (![tokens.input, tokens.output, tokens.cached, tokens.written].every((value) => Number.isSafeInteger(value) && value >= 0) ||
       tokens.cached+tokens.written>tokens.input || tokens.input>assistantLimits.maxInputTokens || tokens.output>assistantLimits.maxOutputTokens) throw new Error("Unexpected model usage");
-    const cost = modelUsageCost(config.model, tokens);
+    const cost = modelUsageCost(config.model, tokens, response.serviceTier ?? config.serviceTier);
     usage.inputTokens += tokens.input;
     usage.outputTokens += tokens.output;
     if (tokens.reasoning !== undefined) usage.reasoningTokens = (usage.reasoningTokens ?? 0) + tokens.reasoning;
@@ -281,23 +298,38 @@ export async function runAssistantTurn(options: {
       trace("social_acknowledgment", 0);
       return { kind: "answer", text: social, facts: [], linkFactIds: [], turn, usage };
     }
-    if (prefetch && await verifyCurrent()) {
+    if (prefetch && !signal.aborted) {
       const game = forcedCondition?.gameId ?? options.currentGame;
-      const returned = strategyPrefetch ? collect({ tool: tools.metadata.scope !== "frozen_group" && /^who should i root for/i.test(options.question.trim()) ? "rooting_interests" : "paths_to_finish", participant: "me" }) :
+      const returned = directTool ? collect(directTool) : strategyPrefetch ? collect({ tool: tools.metadata.scope !== "frozen_group" && /^who should i root for/i.test(options.question.trim()) ? "rooting_interests" : "paths_to_finish", participant: "me" }) :
         collect({ tool: "game_implications", participant: namedMatches.length === 1 && forcedCondition ? namedMatches[0].ref : "me", game }, forcedCondition);
+      // Simple factual lookups can deliver already-verified evidence immediately.
+      // Preserve the same continuation references so a follow-up can use AI.
+      const directFact = directTool?.tool === "find_picks"
+        ? returned.find((fact) => fact.kind === "pick")
+        : directTool?.tool === "bracket_outlook"
+          ? returned.find((fact) => /^am i eliminated/i.test(options.question) ? fact.kind === "exact" : fact.kind === "estimate" && fact.text.includes("estimated chance of 1st"))
+          : undefined;
+      if (directFact && await verifyCurrent() && !signal.aborted) {
+        const fact = facts.get(directFact.id)!;
+        turn.reply = fact.text;
+        if (fact.link) turn.focus = [{ ref: fact.link.ref, ...(fact.link.gameId ? { gameId: fact.link.gameId } : {}) }];
+        if (snapshot && fact.text.length <= 300) turn.evidence = [{ kind: fact.kind, text: fact.text }];
+        trace("direct_verified_answer", 0);
+        return { kind: "answer", text: fact.text, facts: [fact], linkFactIds: fact.link ? [fact.id] : [], turn, usage };
+      }
       input.push({ role: "user", content: JSON.stringify({ evidenceForQuestion: returned, requestedCondition: forcedCondition }) });
     }
     for (let step=0; step<assistantLimits.maxCalls; step++) {
-      if (signal.aborted || !await verifyCurrent() || signal.aborted) return fallback("The bracket information changed or the request timed out. Please try again.");
-      const request: ProviderInput = { model: config.model, instructions, input, tools: toolSchemas, parallel_tool_calls: false,
-        tool_choice: prefetch || step === assistantLimits.maxCalls-1 ? "none" : "auto", reasoning: { effort: config.effort ?? "none" }, text: answerFormat(facts) };
+      if (signal.aborted) return fallback("The bracket information changed or the request timed out. Please try again.");
+      const request: ProviderInput = { model: config.model, instructions, input, ...(prefetch ? {} : { tools: toolSchemas, parallel_tool_calls: false }),
+        ...(prefetch ? { tool_choice: "none" } : { tool_choice: step === assistantLimits.maxCalls-1 ? "none" : "auto" }), reasoning: { effort: config.effort ?? "none" }, text: answerFormat(facts) };
       const response = await requestModel(request);
       const calls = response.output.filter((item) => item.type === "function_call");
       if (!calls.length) {
         const validationStart = performance.now();
         const selected = parseAnswer(response, facts);
         if (!selected) return fallback();
-        if (signal.aborted || !await verifyCurrent() || signal.aborted) return fallback("The bracket information changed. Please ask again.");
+        if (signal.aborted) return fallback("The bracket information changed. Please ask again.");
         turn.focus = selected.facts.flatMap((fact) => fact.link && tools.participants.some((participant) => participant.ref === fact.link!.ref)
           ? [{ ref: fact.link.ref, ...(fact.link.gameId ? { gameId: fact.link.gameId } : {}) }] : []).slice(0, 6);
         const selectedConditions = selected.facts.flatMap((fact) => fact.condition ? [fact.condition] : []);
@@ -336,7 +368,7 @@ export async function runAssistantTurn(options: {
       if (calls.length !== 1 || turn.calls.length >= assistantLimits.maxTools || step === assistantLimits.maxCalls-1) return fallback();
       const call = calls[0], question = parseCall(call.name, call.arguments);
       if (!question || typeof call.call_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(call.call_id)) return fallback();
-      if (signal.aborted || !await verifyCurrent() || signal.aborted) return fallback("The bracket information changed. Please ask again.");
+      if (signal.aborted) return fallback("The bracket information changed. Please ask again.");
       if (personalQuestion(options.question) && (question.tool === "bracket_outlook" || question.tool === "paths_to_finish" || question.tool === "rooting_interests" || question.tool === "game_implications") &&
         !turn.calls.some((prior) => "participant" in prior && prior.participant === "me")) question.participant = "me";
       const returned = collect(question);

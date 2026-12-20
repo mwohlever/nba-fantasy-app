@@ -26,7 +26,7 @@ test("isolated assistant sheet keeps context across destinations, supports links
       await page.getByRole("combobox", { name: "Simulation scenario" }).selectOption("probability-eleven");
       await destinations.getByRole("button", { name: "Live", exact: true }).click();
       await page.getByRole("button", { name: "first round · Game 1", exact: true }).click();
-      const gameTrigger = page.getByRole("button", { name: "Ask about this game" });
+      const gameTrigger = page.getByRole("button", { name: "Ask the Bracket", exact: true });
       await gameTrigger.scrollIntoViewIfNeeded();
       const originalScroll = await page.evaluate(() => window.scrollY);
       await gameTrigger.click();
@@ -54,7 +54,7 @@ test("isolated assistant sheet keeps context across destinations, supports links
       await modal.getByText(/8 brackets picked River Rebels/).waitFor();
       const relevantLink = modal.getByRole("link", { name: "Game Implications ↗" }).last();
       await relevantLink.click();
-      await page.getByRole("button", { name: "Ask about this game" }).waitFor();
+      await page.getByRole("button", { name: "Ask the Bracket", exact: true }).waitFor();
       await header.click();
       await modal.getByText(/8 brackets picked River Rebels/).waitFor();
       await modal.getByRole("button", { name: "Start new conversation" }).click();
@@ -119,9 +119,22 @@ test("isolated assistant sheet keeps context across destinations, supports links
       await modal.getByText("Your authorized brackets only").waitFor();
       assert.equal(await modal.getByRole("button", { name: "Who picked each team?" }).count(), 0);
       await close();
+      const launcherBox = await header.boundingBox();
+      assert.ok(launcherBox.width >= 44 && launcherBox.x + launcherBox.width <= width);
+      if (width < 600) assert.ok(launcherBox.y + launcherBox.height <= 850 - 71);
+      await page.getByRole("button", { name: "Dismiss Ask the Bracket for this session" }).click();
+      await destinations.getByRole("button", { name: "Home", exact: true }).click();
+      assert.equal(await header.count(), 0);
+      await page.reload();
+      assert.equal(await header.count(), 0);
+      // Clearing session storage simulates a new app session.
+      await page.evaluate(() => sessionStorage.clear());
+      await page.reload();
+      await header.waitFor();
+      await page.getByText("Ask the Bracket preview controls", { exact: true }).click();
       await page.getByLabel("Simulation assistant availability").selectOption("off");
       assert.equal(await header.count(), 0);
-      assert.equal(await page.getByRole("button", { name: "Ask about this game" }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Ask the Bracket", exact: true }).count(), 0);
       assert.deepEqual(api, []);
       assert.deepEqual(errors, []);
       await page.close();
@@ -174,7 +187,7 @@ test("actual Bracket Challenge header keeps one conversation through all five de
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     const nav = page.locator(".app-mobile-bottom-nav");
     const header = page.locator(".app-mobile-header");
-    const trigger = header.getByRole("button", {name:"Ask the Bracket",exact:true});
+    const trigger = page.getByRole("button", {name:"Ask the Bracket",exact:true});
     const modal = page.getByRole("dialog",{name:"Ask the Bracket"});
     if (process.env.ASK_BRACKET_TEST_ENABLED === "false") {
       await nav.getByRole("link", { name: "Standings", exact: true }).waitFor();
@@ -208,7 +221,7 @@ test("actual Bracket Challenge header keeps one conversation through all five de
     await page.waitForURL(/\/live/);
     const liveHref = await nav.getByRole("link",{name:"Live Scores",exact:true}).getAttribute("href");
     await page.evaluate(href => window.history.pushState(null,"",href+"?gameId=r1-1&tab=implications&entryId=1"), liveHref);
-    await page.getByRole("button",{name:"Ask about this game"}).click();
+    await page.getByRole("button",{name:"Ask the Bracket",exact:true}).click();
     await modal.getByText("River Rebels vs. Lake Lions",{exact:true}).waitFor();
     await modal.getByRole("textbox",{name:"Ask a question"}).fill("And what about me?");
     await modal.getByRole("button",{name:"Send question"}).click();

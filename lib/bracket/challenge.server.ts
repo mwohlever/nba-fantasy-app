@@ -22,6 +22,7 @@ export type BracketChallengeGame = {
   sourceBSeed: number | null;
   providerEventId: string | null;
   scheduledAt: string | null;
+  updatedAt?: string | null;
   lockAt: string | null;
   status: string;
   winnerTeamId: string | null;
@@ -108,6 +109,7 @@ type GameRow = PersistedBracketGameRow & {
   source_b_seed: number | null;
   provider_event_id: string | null;
   scheduled_at: string | null;
+  updated_at?: string | null;
   lock_at: string | null;
   status: string;
   winner_team_id: string | null;
@@ -155,7 +157,7 @@ export async function getBracketChallengeDetail(
       supabaseAdmin
         .from("bracket_games")
         .select(
-          "id, game_key, round_key, round_order, game_order, region_key, source_a_team_id, source_a_game_id, source_a_seed, source_b_team_id, source_b_game_id, source_b_seed, provider_event_id, scheduled_at, lock_at, status, winner_team_id, metadata",
+          "id, game_key, round_key, round_order, game_order, region_key, source_a_team_id, source_a_game_id, source_a_seed, source_b_team_id, source_b_game_id, source_b_seed, provider_event_id, scheduled_at, lock_at, status, winner_team_id, metadata, updated_at",
         )
         .eq("competition_id", contest.competition_id)
         .order("round_order", { ascending: true })
@@ -278,6 +280,7 @@ export async function getBracketChallengeDetail(
       providerEventId:
         game.provider_event_id,
       scheduledAt: game.scheduled_at,
+      updatedAt: game.updated_at,
       lockAt: game.lock_at,
       status: game.status,
       winnerTeamId:

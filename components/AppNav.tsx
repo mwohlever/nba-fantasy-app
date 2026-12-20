@@ -21,7 +21,7 @@ import { shouldFallbackSportSelection } from "@/lib/groups/navigation";
 import { getAdminMenuGroups } from "@/lib/adminMenu";
 import { useBracketContestContext } from "@/components/bracket/useBracketContestContext";
 import { bracketChallengeRoutes, unresolvedBracketHref } from "@/lib/bracket/navigation";
-import { AskBracketButton, useAskBracketAvailable, useRegisterAskBracketPage } from "@/components/bracket/assistant/AskBracketProvider";
+import { useRegisterAskBracketPage } from "@/components/bracket/assistant/AskBracketProvider";
 import { parseBracketLiveState } from "@/lib/bracket/liveState";
 
 type CurrentUser = {
@@ -206,7 +206,6 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
   const invalidExplicitContest = Boolean(explicitBracketContestId && resolved.data &&
     !resolved.data.competitions.some((item) => item.contest?.contestId === explicitBracketContestId));
   const bracketContestId = isSwitchingGroup || invalidExplicitContest ? null : explicitBracketContestId ?? resolvedBracketContestId ?? resolved.contestId;
-  const assistantAvailable = useAskBracketAvailable();
   const assistantState = parseBracketLiveState(searchParams.toString());
   const assistantPage = pathname.endsWith("/live") ? assistantState.gameId ? "game" : "live"
     : pathname.endsWith("/insights") ? "insights" : pathname.endsWith("/bracket") ? "bracket" : pathname === "/bracket-challenge" ? "home" : "standings";
@@ -1365,7 +1364,7 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
           </div>
 
           <div className="flex items-center gap-3">
-          {isBracketChallenge ? <AskBracketButton /> : null}
+
           {groupContext ? (
             <div
               className="relative"
@@ -1647,9 +1646,9 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
       </nav>
 
       {/* Global mobile account header */}
-      <nav className={`app-mobile-header mb-6 flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white py-3 shadow-sm sm:hidden ${isBracketChallenge && assistantAvailable ? "px-3" : "px-4"}`}>
+      <nav className="app-mobile-header mb-6 flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm sm:hidden">
         <div className="flex items-center justify-between">
-          <div className={`flex min-w-0 items-center ${isBracketChallenge && assistantAvailable ? "gap-2" : "gap-3"}`}>
+          <div className="flex min-w-0 items-center gap-3">
             {isGroupHomeRoute ? (
               <Link
                 href="/"
@@ -1718,16 +1717,16 @@ function AppNavContent({ authorizedBracketContestId = null, resolvedBracketConte
             )}
 
             <div className="min-w-0">
-              <Link href="/" aria-label="111 Sports platform home" className={`block min-w-0 ${isBracketChallenge && assistantAvailable ? "max-[419px]:sr-only" : ""}`}>
-                <span className={`block truncate font-bold tracking-tight text-slate-900 ${isBracketChallenge && assistantAvailable ? "text-[15px]" : "text-lg"}`}>
+              <Link href="/" aria-label="111 Sports platform home" className="block min-w-0">
+                <span className="block truncate text-lg font-bold tracking-tight text-slate-900">
                   111 Sports
                 </span>
               </Link>
             </div>
           </div>
 
-          <div className={`flex min-w-0 items-center ${isBracketChallenge && assistantAvailable ? "gap-1.5" : "gap-2"}`}>
-            {isBracketChallenge ? <AskBracketButton compact showCompactLabel /> : null}
+          <div className="flex min-w-0 items-center gap-2">
+
             {mobileGroupControl}
             <MobileAccountMenu
               currentUser={currentUser}

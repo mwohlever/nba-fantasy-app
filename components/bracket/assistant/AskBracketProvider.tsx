@@ -45,18 +45,6 @@ export function AskBracketIcon({ className = "h-5 w-5" }: { className?: string }
   </svg>;
 }
 
-export function AskBracketButton({ compact = false, contextual = false, showCompactLabel = false }: { compact?: boolean; contextual?: boolean; showCompactLabel?: boolean }) {
-  const assistant = useContext(Context);
-  if (!assistant?.available) return null;
-  return <button type="button" aria-haspopup="dialog" aria-label={contextual ? "Ask about this game" : "Ask the Bracket"} title="Ask the Bracket"
-    onClick={(event) => assistant.open(event.currentTarget)}
-    className={`ask-bracket-trigger inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${contextual ? "ask-bracket-context-trigger" : ""}`}>
-    <AskBracketIcon />{compact && showCompactLabel ? <span className="hidden min-[360px]:inline text-xs">Ask</span> : !compact ? <span className={contextual ? "text-xs" : "hidden lg:inline"}>{contextual ? "Ask about this game" : "Ask the Bracket"}</span> : null}
-  </button>;
-}
-
-export function useAskBracketAvailable() { return useContext(Context)?.available ?? false; }
-
 /** Persistent across contest pages via the bracket segment layout. A different
  * Group or contest remounts the session; a different page or selection doesn't. */
 export function AskBracketProvider({ children, activeGroupId, identityScope, expectedContestId, page: isolatedPage, source = transport, onLink, simulator = false, genuinePreview = false }: {
@@ -66,6 +54,17 @@ export function AskBracketProvider({ children, activeGroupId, identityScope, exp
   const [registered, setRegistered] = useState<AssistantPageContext | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const [dismissed, setDismissed] = useState(true);
+  useEffect(() => {
+    queueMicrotask(() => {
+      try { setDismissed(sessionStorage.getItem("ask-bracket-launcher-dismissed") === "true"); }
+      catch { setDismissed(false); }
+    });
+  }, []);
+  function dismissLauncher() {
+    setDismissed(true);
+    try { sessionStorage.setItem("ask-bracket-launcher-dismissed", "true"); } catch { /* Storage may be unavailable. */ }
+  }
   const register = useCallback((page: AssistantPageContext) => {
     setRegistered((previous) => JSON.stringify(previous) === JSON.stringify(page) ? previous : page);
   }, []);
@@ -87,6 +86,12 @@ export function AskBracketProvider({ children, activeGroupId, identityScope, exp
   const value = useMemo(() => ({ available: Boolean(page), register, open }), [page, register, open]);
   return <Context.Provider value={value}>
     {children}
+    {page && !dismissed && <div className="ask-bracket-launcher" hidden={opened === scope}>
+      <button type="button" className="ask-bracket-float" aria-label="Ask the Bracket" title="Ask the Bracket"
+        aria-haspopup="dialog" onClick={(event) => open(event.currentTarget)}><AskBracketIcon className="h-6 w-6" /></button>
+      <button type="button" className="ask-bracket-dismiss" aria-label="Dismiss Ask the Bracket for this session" title="Dismiss for this session"
+        onClick={dismissLauncher}><span aria-hidden="true">×</span></button>
+    </div>}
     {page && scope && <AssistantSession key={scope} page={page} open={opened === scope} close={close} source={source} onLink={onLink} simulator={simulator} genuinePreview={genuinePreview} />}
   </Context.Provider>;
 }

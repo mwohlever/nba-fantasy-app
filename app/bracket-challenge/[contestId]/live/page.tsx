@@ -11,7 +11,7 @@ import BracketLiveScoreCard, {
 import BracketGameCenterDevHarness, { developmentGame } from "@/components/bracket/BracketGameCenterDevHarness";
 import BracketGamesToWatch from "@/components/bracket/BracketGamesToWatch";
 import BracketGameCenter from "@/components/bracket/BracketGameCenter";
-import { bracketLiveSearch, parseBracketLiveState } from "@/lib/bracket/liveState";
+import { bracketLiveSearch, parseBracketLiveState, groupLiveScoreGames } from "@/lib/bracket/liveState";
 
 type LiveScoresResponse = {
   success?: boolean;
@@ -40,14 +40,6 @@ function dateKey(scheduledAt: string | null) {
 function dateLabel(scheduledAt: string) {
   return new Date(scheduledAt).toLocaleDateString("en-US", {
     weekday: "long", month: "long", day: "numeric",
-  });
-}
-
-function orderedRoundGames(games: LiveScoresResponse["games"], roundKey: string) {
-  return games.filter((game) => game.roundKey === roundKey).sort((left, right) => {
-    const leftTime = left.scheduledAt ? new Date(left.scheduledAt).getTime() : Number.POSITIVE_INFINITY;
-    const rightTime = right.scheduledAt ? new Date(right.scheduledAt).getTime() : Number.POSITIVE_INFINITY;
-    return leftTime - rightTime || left.gameOrder - right.gameOrder;
   });
 }
 
@@ -104,8 +96,9 @@ function BracketChallengeLivePage() {
   }, [contestId]);
 
   useEffect(() => {
-    void load(true);
-    return () => { requestRef.current?.abort(); requestRef.current = null; };
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) void load(true); });
+    return () => { cancelled = true; requestRef.current?.abort(); requestRef.current = null; };
   }, [load]);
 
   const hasLiveGame = Boolean(data?.games.some((game) =>
@@ -157,15 +150,15 @@ function BracketChallengeLivePage() {
           <BracketGamesToWatch contestId={contestId} groupId={data.group.id} onSelect={selectSubject} /> : null}
         <BracketGameCenterDevHarness onOpen={(game) => navigate({ devEventId: game.espnEventId, gameId: null, tab: state.tab })} />
 
-        {rounds.length ? <section className="space-y-7">
-          {rounds.map((round) => {
-            const games = orderedRoundGames(data.games, round.key);
+        {data.games.length ? <section className="space-y-7">
+          {groupLiveScoreGames(data.games).map((section) => {
+            const games = section.games;
             const scheduledDates = new Set(games.map((game) => dateKey(game.scheduledAt)).filter(Boolean));
             const showDateHeadings = scheduledDates.size > 1;
             let previousDate: string | null = null;
 
-            return <section key={round.key} className="space-y-3">
-              <div className="flex items-center gap-3"><h2 className="text-lg font-black text-white">{round.label}</h2><span className="h-px flex-1 bg-slate-800" /><span className="text-xs font-semibold text-slate-500">{games.length} game{games.length === 1 ? "" : "s"}</span></div>
+            return <section key={section.key} className="space-y-3">
+              <div className="flex items-center gap-3"><h2 className="text-lg font-black text-white">{section.label}</h2><span className="h-px flex-1 bg-slate-800" /><span className="text-xs font-semibold text-slate-500">{games.length} game{games.length === 1 ? "" : "s"}</span></div>
               <div className="grid gap-3 lg:grid-cols-2">
                 {games.map((game) => {
                   const gameDate = dateKey(game.scheduledAt);
@@ -173,6 +166,7 @@ function BracketChallengeLivePage() {
                   previousDate = gameDate;
                   return <div key={game.bracketGameId} className="min-w-0">
                     {showDate && game.scheduledAt ? <p className="mb-1 px-1 text-[11px] font-black uppercase tracking-wide text-slate-500">{dateLabel(game.scheduledAt)}</p> : null}
+                    <p className="mb-1 px-1 text-[11px] font-semibold text-slate-400">{rounds.find((round) => round.key === game.roundKey)?.label}</p>
                     <BracketLiveScoreCard game={game} onOpenGameCenter={() => navigate({ gameId: game.gameKey, devEventId: null, tab: state.tab })} onOpenImplications={() => navigate({ gameId: game.gameKey, devEventId: null, tab: "implications" })} />
                   </div>;
                 })}

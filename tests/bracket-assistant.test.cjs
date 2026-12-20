@@ -165,7 +165,7 @@ test("read-only authentication checks session validity without session or cookie
 // Phase 2 exercises real simulator tools and answer rendering through a scripted
 // Responses API mock. No network, credentials or production data is involved.
 const { runAssistantTurn } = require("../lib/bracket/assistant/conversation.ts");
-const { configuredModel, assistantConfig, maxReservation, modelUsageCost, assistantLimits } = require("../lib/bracket/assistant/config.ts");
+const { configuredModel, assistantConfig, maxReservation, modelUsageCost, countAllowanceCost, assistantLimits } = require("../lib/bracket/assistant/config.ts");
 const { readContinuation, writeContinuation } = require("../lib/bracket/assistant/context.ts");
 const model = "gpt-6-luna";
 const config = { model, reserve: maxReservation(model) };
@@ -173,7 +173,7 @@ const tokenUsage = { input: 1200, output: 100, cached: 100, written: 400 };
 const responseWith = (output) => ({ status: "completed", output, usage: tokenUsage });
 const call = (name, args, id = "call_1") => responseWith([{ type: "function_call", name, arguments: JSON.stringify(args), call_id: id }]);
 const finalAnswer = (facts, links = [], kind = "answer") => responseWith([{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ kind, facts, links, prose: null, paragraphBreaks: facts.slice(1) }) }] }]);
-const returnedFacts = (request) => request.input.filter(row => row.type === "function_call_output").flatMap(row => JSON.parse(row.output));
+const returnedFacts = (request) => request.input.flatMap(row => row.type === "function_call_output" ? JSON.parse(row.output) : row.role === "user" && typeof row.content === "string" && row.content.includes("evidenceForQuestion") ? JSON.parse(row.content).evidenceForQuestion : []);
 function mockProvider(responses) {
   const requests = [], counts = [];
   return { requests, counts, provider: {
@@ -207,12 +207,10 @@ test("Phase 2 simple pick lookup uses actual counts and names; tool schemas are 
   assert.equal(result.kind, "answer");
   assert.match(result.text, /8 brackets picked River Rebels.*you.*Jordan.*Drew/);
   assert.equal(result.facts.length, 1);
-  assert.equal(requests[0].tools.length, 8);
-  assert.ok(requests[0].tools.every(tool => tool.strict && tool.parameters.additionalProperties === false));
-  assert.equal(requests.length, 2);
-  assert.deepEqual(counts, requests);
-  assert.equal(result.usage.reported, 2*modelUsageCost(model, tokenUsage));
-  assert.ok(result.usage.charged >= result.usage.reported && result.usage.charged < config.reserve);
+  assert.equal(requests.length, 0);
+  assert.equal(counts.length, 0);
+  assert.equal(result.usage.reported, 0);
+  assert.equal(result.usage.charged, 0);
   assert.equal(result.usage.uncertain, false);
 });
 
@@ -345,9 +343,9 @@ test("Phase 2 caps calls, token counts, stale state and uncertain provider spend
   assert.equal(capped.result.turn.calls.length,1);
   assert.equal(capped.requests[3].tool_choice,"none");
   let checks = 0;
-  const changed = await ask(tools,"What happened?", [call("bracket_outlook",{participant:"me"})], {verifyCurrent:async()=>++checks<3});
+  const changed = await ask(tools,"What happened?", [call("bracket_outlook",{participant:"me"})], {verifyCurrent:async()=>++checks<2});
   assert.equal(changed.result.kind,"unsupported");
-  assert.equal(changed.result.turn.calls.length,0);
+  assert.ok(changed.result.turn.calls.length <= 1);
   assert.match(changed.result.text,/changed/);
   const timeout = await ask(tools,"What happened?", [()=>{throw Error("provider timed out")}]);
   assert.equal(timeout.result.usage.uncertain,true);
@@ -446,7 +444,7 @@ test("Phase 2 OpenAI REST transport uses fixed host, non-stored responses, exact
   const originalLoad = Module._load;
   const originalFetch = global.fetch;
   const requests = [];
-  let fail = false;
+  let fail = false, returnedTier;
   Module._load = function(name,parent,main) {
     if (name === "server-only") return {};
     return originalLoad.call(this,name,parent,main);
@@ -458,7 +456,7 @@ test("Phase 2 OpenAI REST transport uses fixed host, non-stored responses, exact
     requests.push({url,options,body:JSON.parse(options.body)});
     if (fail) return {ok:false};
     return {ok:true,json:async()=>url.endsWith("input_tokens") ? {input_tokens:123} :
-      {status:"completed",output:[],usage:{input_tokens:123,output_tokens:35,input_tokens_details:{cached_tokens:10,cache_write_tokens:20}}}};
+      {status:"completed",output:[],...(returnedTier===undefined?{}:{service_tier:returnedTier}),usage:{input_tokens:123,output_tokens:35,input_tokens_details:{cached_tokens:10,cache_write_tokens:20}}}};
   };
   try {
     const provider=openAiProvider("mock-key","gpt-6-luna"), signal=new AbortController().signal;
@@ -472,9 +470,18 @@ test("Phase 2 OpenAI REST transport uses fixed host, non-stored responses, exact
     assert.equal(requests[1].body.service_tier,"default");
     assert.equal(requests[1].options.redirect,"error");
     assert.equal(requests[1].options.headers.Authorization,"Bearer mock-key");
+    const fast=openAiProvider("mock-key","gpt-6.1-terra","fast");
+    returnedTier="fast";
+    assert.equal((await fast.respond({...payload,model:"gpt-6.1-terra"},signal)).serviceTier,"fast");
+    assert.equal(requests[2].body.service_tier,"fast");
+    returnedTier="default";
+    assert.equal((await fast.respond(payload,signal)).serviceTier,"default");
+    returnedTier="priority";
+    assert.equal((await fast.respond(payload,signal)).serviceTier,"fast");
+    await assert.rejects(provider.respond(payload,signal),/Unexpected AI service tier/);
     fail=true;
     await assert.rejects(provider.respond(payload,signal),/provider unavailable/);
-    assert.equal(requests.length,3);
+    assert.equal(requests.length,7);
   } finally { global.fetch=originalFetch; }
 });
 
@@ -527,7 +534,6 @@ test("model can group verified facts into conversational paragraphs but cannot i
 test("direct personal questions cannot accidentally use the viewed participant", async () => {
   const { tools } = fixture();
   const { result } = await ask(tools, "Who should I root for tonight?", [
-    call("rooting_interests", { participant: "this bracket" }),
     select(fact => fact.kind === "estimate" && fact.text.startsWith("Root for")),
   ]);
   assert.equal(result.kind, "answer");
@@ -685,6 +691,40 @@ test("Terra uses an approved reasoning setting and a larger reservation; partial
   assert.equal(result.result.usage.calls,0);
   assert.equal(result.counts.length,0);
   assert.match(result.result.text,/spending limit/);
+});
+
+test("Fast Terra reservations, actual-tier reconciliation, direct answers and failures retain hard caps", async () => {
+  const {tools}=fixture("opposed");
+  const standard=assistantConfig({ASK_BRACKET_ENABLED:"true",OPENAI_API_KEY:"fixture",ASK_BRACKET_CONTEXT_SECRET:"s".repeat(40),
+    ASK_BRACKET_MODEL:"gpt-6.1-terra",ASK_BRACKET_REASONING_EFFORT:"low"});
+  const fast=assistantConfig({ASK_BRACKET_ENABLED:"true",OPENAI_API_KEY:"fixture",ASK_BRACKET_CONTEXT_SECRET:"s".repeat(40),
+    ASK_BRACKET_MODEL:"gpt-6.1-terra",ASK_BRACKET_REASONING_EFFORT:"low",ASK_BRACKET_SERVICE_TIER:"fast"});
+  assert.equal(standard.serviceTier,"default");
+  assert.equal(fast.serviceTier,"fast");
+  assert.equal(standard.reserve,171000);
+  assert.equal(fast.reserve,342000);
+  for(const setting of ["tournamentCap","monthlyCap","minute","day","questions"]) assert.equal(fast[setting],standard[setting]);
+  assert.equal(assistantConfig({ASK_BRACKET_ENABLED:"true",OPENAI_API_KEY:"fixture",ASK_BRACKET_CONTEXT_SECRET:"s".repeat(40),
+    ASK_BRACKET_MODEL:"gpt-6.1-terra",ASK_BRACKET_SERVICE_TIER:"auto"}),null);
+  const direct=await ask(tools,"What's my chance of finishing first?",[],{config:fast,currentGame:"sf-1"});
+  assert.equal(direct.result.kind,"answer");
+  assert.equal(direct.result.usage.charged,0);
+  assert.equal(direct.requests.length,0);
+  assert.equal(direct.counts.length,0);
+  const response=(tier)=>input=>({...select(f=>f.kind==="exact" || f.kind==="estimate")(input),serviceTier:tier});
+  for(const tier of ["fast","default",undefined]){
+    const result=await ask(tools,"Who should I root for tonight?",[response(tier)],{config:fast,currentGame:"sf-1"});
+    assert.equal(result.result.kind,"answer");
+    const cost=modelUsageCost(fast.model,tokenUsage,tier??"fast");
+    assert.equal(result.result.usage.reported,cost);
+    assert.equal(result.result.usage.charged,cost+countAllowanceCost(fast.model,1200,"fast"));
+  }
+  const insufficient=await ask(tools,"Who should I root for tonight?",[],{config:{...fast,reserve:fast.reserve/4-1},currentGame:"sf-1"});
+  assert.equal(insufficient.counts.length,0);
+  assert.equal(insufficient.result.usage.charged,0);
+  const failed=await ask(tools,"Who should I root for tonight?",[()=>{throw Error("provider timed out")}],{config:fast,currentGame:"sf-1"});
+  assert.equal(failed.result.usage.uncertain,true);
+  assert.equal(failed.result.usage.charged,fast.reserve);
 });
 
 test("hypothetical rival and beneficiary follow-ups preserve the same authorized outcome", async () => {

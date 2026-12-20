@@ -50,3 +50,30 @@ export function selectionForSubject(subject: ImplicationSubject): ImplicationSel
   return subject.snapshotStatus !== "draft" && subject.entryId !== null ? { entryId: subject.entryId }
     : { entrantId: subject.entrantId, bracketNumber: subject.bracketNumber };
 }
+
+/** Live list ordering only. Official finals outrank stale provider states. */
+export function groupLiveScoreGames<T extends {
+  scheduledAt: string | null; completedAt?: string | null; officialStatus: string;
+  gameOrder: number; provider: { mappingState: string; game?: { status: string; kickoffAt?: string } };
+}>(games: readonly T[]) {
+  const sections = { live: [] as T[], upcoming: [] as T[], completed: [] as T[] };
+  for (const game of games) {
+    const provider = game.provider.mappingState === "valid" ? game.provider.game?.status : undefined;
+    const section = game.officialStatus === "final" || provider === "post" ? "completed"
+      : game.officialStatus === "in_progress" || provider === "in" ? "live" : "upcoming";
+    sections[section].push(game);
+  }
+  const time = (value: string | null | undefined, fallback: number) => {
+    const timestamp = value ? Date.parse(value) : NaN;
+    return Number.isFinite(timestamp) ? timestamp : fallback;
+  };
+  const kickoff = (game: T) => time(game.scheduledAt, Infinity);
+  const completion = (game: T) => time(game.completedAt, time(game.scheduledAt, -Infinity));
+  for (const section of [sections.live, sections.upcoming]) section.sort((a,b) => kickoff(a)-kickoff(b) || a.gameOrder-b.gameOrder);
+  sections.completed.sort((a,b) => completion(b)-completion(a) || b.gameOrder-a.gameOrder);
+  return [
+    { key: "live", label: "Live", games: sections.live },
+    { key: "upcoming", label: "Upcoming", games: sections.upcoming },
+    { key: "completed", label: "Completed", games: sections.completed },
+  ].filter((section) => section.games.length);
+}

@@ -250,7 +250,7 @@ export function createAssistantTools(snapshot: AssistantSnapshot, context: { vie
       default: return unavailable("unsupported_tool");
     }
   }
-  return { metadata, participants: brackets.map(publicBracket), teams, games: gameCatalog, run };
+  return { metadata, participants: brackets.map(publicBracket), teams, games: gameCatalog, matchingTeams, run };
 }
 
 /** Runtime allowlist for future model tool calls. Scope is fixed by the server factory. */

@@ -8,7 +8,7 @@ import { bracketScoringRulesFromSnapshot } from "./scoring";
 import { effectiveBracketLockAt, shouldFreezeBracketEntry } from "./lifecycle";
 import { bracketScoringPending } from "./resultReadiness";
 import { officialChampionshipTotal } from "./ranking";
-import { cfpMatchupVenue, probabilitySnapshotFresh, type ProbabilitySnapshot } from "./probabilityModel";
+import { cfpMatchupVenue, probabilitySnapshotFresh, probabilityRefreshMs, type ProbabilitySnapshot } from "./probabilityModel";
 import { firstPlaceHistoryMetrics, type ProbabilityHistoryPoint, type ProbabilityMetrics, type ProbabilityResultState } from "./probabilityHistory";
 
 export type HistoricalReconstruction = {
@@ -101,10 +101,11 @@ export async function captureProbabilityHistory(competitionId: number) {
       let input = archived && (!remaining || probabilitySnapshotFresh(archived, Date.parse(event.observed_at))) ? archived : null;
       // A late worker can replay an earlier result only using an archived input
       // that was valid at that result. Never backfill with subsequently fetched ratings.
-      if (remaining && (refreshing || !input || !previous)) {
+      const refreshDue = !archived || Date.now() - Date.parse(archived.observedAt) >= probabilityRefreshMs;
+      if (remaining && (refreshing && refreshDue || !input || !previous)) {
         ratings ??= loadContestRatingInputs(competition.data.season, mappedTeams);
         const candidate = await ratings;
-        input = candidate && (current || probabilitySnapshotFresh(candidate, Date.parse(event.observed_at))) ? candidate : null;
+        if (candidate && probabilitySnapshotFresh(candidate, current ? Date.now() : Date.parse(event.observed_at))) input = candidate;
       }
       if (remaining && !input) continue;
       const inputKey = input ? createHash("sha256").update(JSON.stringify([input.modelVersion, input.sport, input.season,

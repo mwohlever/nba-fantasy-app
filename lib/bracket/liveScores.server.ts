@@ -41,6 +41,7 @@ export type BracketLiveScoresGame = {
   regionKey: string | null;
   scheduledAt: string | null;
   officialStatus: string;
+  completedAt?: string | null;
   scoringPending: boolean;
   officialScore?: ReturnType<typeof officialBracketGameScore>;
   site?: string | null;
@@ -216,6 +217,7 @@ export function buildBracketLiveScoresModel(input: {
       regionKey: game.regionKey,
       scheduledAt: game.scheduledAt,
       officialStatus: game.status,
+      completedAt: game.status === "final" ? game.updatedAt ?? null : null,
       scoringPending: bracketScoringPending(game.status, game.winnerTeamId, game.metadata),
       officialScore: officialBracketGameScore(game),
       site: typeof game.metadata?.site === "string" ? game.metadata.site : null,

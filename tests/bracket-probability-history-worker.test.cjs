@@ -79,7 +79,7 @@ test("leased history worker handles retries, scoring readiness, rating refreshes
   assert.equal(db.bracket_probability_history.length,2);
   await captureProbabilityHistory(1);
   assert.equal(db.bracket_probability_history.length,2);
-  assert.equal(providerCalls,2); // one shared cache lookup per run, not per contest
+  assert.equal(providerCalls,1); // recent verified ratings need no new cache lookup
   gameRows[0].status="final";gameRows[0].winner_team_id="sim-team-9";
   captureEvent();
   await captureProbabilityHistory(1);
@@ -94,9 +94,17 @@ test("leased history worker handles retries, scoring readiness, rating refreshes
   captureEvent();
   await captureProbabilityHistory(1);
   assert.equal(db.bracket_probability_history.length,6);
-  rating={...rating,teams:{...rating.teams,"sim-team-1":{...rating.teams["sim-team-1"],elo:2000}}};
-  await captureProbabilityHistory(1);
-  assert.equal(db.bracket_probability_history.length,8);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 25*60*60*1000;
+  try {
+    const previousRating = rating;
+    rating = null;
+    await captureProbabilityHistory(1);
+    assert.equal(db.bracket_probability_history.length,6); // failed refresh preserves prior history
+    rating={...previousRating,observedAt:new Date(Date.now()).toISOString(),teams:{...previousRating.teams,"sim-team-1":{...previousRating.teams["sim-team-1"],elo:2000}}};
+    await captureProbabilityHistory(1);
+    assert.equal(db.bracket_probability_history.length,8);
+  } finally { Date.now = realNow; }
   const a=await readProbabilityHistory("a",entries.map(entry=>entry.id));
   const b=await readProbabilityHistory("b",entries.map(entry=>entry.id+10));
   assert.equal(a.length,4);assert.equal(b.length,4);

@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     trace("budget_authorization", performance.now() - budgetStart);
     if (!reservation) return error("The local AI preview has reached its budget or rate limit. Try the free simulator.", 429);
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(assistantLimits.timeoutMs)]);
-    const provider = openAiProvider(config.apiKey, config.model);
+    const provider = openAiProvider(config.apiKey, config.model, config.serviceTier);
     const result = await runAssistantTurn({ tools, viewedBracket, currentGame: safePage.selection.game, currentPage: safePage.page,
       question: body.question.trim(), prior, config: { ...config, reserve: reservation.amount }, provider, signal, trace, verifyCurrent: async () => !signal.aborted });
     const settle = reservation; reservation = null;
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
     await settle.finish(result.usage);
     trace("budget_settlement", performance.now() - settleStart);
     trace("total", performance.now() - started);
-    console.info("Local assistant timing", JSON.stringify({ model: config.model, effort: config.effort, timing, usage: result.usage }));
+    console.info("Local assistant timing", JSON.stringify({ model: config.model, effort: config.effort, serviceTier: config.serviceTier, timing, usage: result.usage }));
     const links = result.facts.flatMap((fact) => {
       if (!fact.link || !result.linkFactIds.includes(fact.id)) return [];
       const params = new URLSearchParams({ ref: fact.link.ref, destination: fact.link.destination, ...(fact.link.gameId ? { game: fact.link.gameId } : {}) });

@@ -111,7 +111,7 @@ let tables, queries, activeLeague = 'league1', enabled = true, assistantUser = n
 const admin = { from(table) {
   const filters = []; let orClause = null; let single = false;
   const query = {
-    select() { return query; }, eq(key, value) { filters.push(row => row[key] === value); return query; },
+    select() { return query; }, not() { return query; }, limit() { return query; }, eq(key, value) { filters.push(row => row[key] === value); return query; },
     lte(key, value) { filters.push(row => row[key] <= value); return query; },
     in(key, values) { filters.push(row => values.includes(row[key])); return query; },
     or(value) { orClause = value; return query; }, order() { return query; }, maybeSingle() { single = true; return query; },
@@ -558,6 +558,24 @@ test("Chance to Win uses one authorized frozen cohort across Insights and Game C
     assert.equal(competition.probability.forecast.observedAt, game.probability.forecast.observedAt);
     assert.equal(providerCalls, 3);
     assert.equal(game.probability.forecast.conditional.length, 1);
+    // If the provider/cache is unavailable after deployment, the normal
+    // authorized read path can still use a valid recent history input.
+    const archived = {
+      sport: "college_football", season: 2026, modelVersion: "cfbd-elo-2026-12-v1",
+      observedAt: competition.probability.forecast.observedAt,
+      teams: Object.fromEntries([1,2,3,4].map(id => [String(id), {
+        elo: 1800-id*40, scored: id===1?34:id===2?17:id===3?31:24,
+        allowed: id===1?17:id===2?34:id===3?24:31, games: 1,
+      }])),
+    };
+    tables.bracket_probability_history = [{ contest_id: "contest1", rating_inputs: archived }];
+    probabilityProviderFixture = false;
+    const recovered = await getBracketGameImplications(user, "contest1", { overview: "competition" });
+    assert.equal(recovered.probability.forecast.status, "available");
+    assert.deepEqual(recovered.probability.forecast.entries, competition.probability.forecast.entries);
+    assert.equal(providerCalls, 3);
+    probabilityProviderFixture = true;
+    tables.bracket_probability_history = [];
     assert.equal(game.probability.participants.length, 3);
     assert.ok(!JSON.stringify(game.probability).includes('isolated-fixture-key'));
     Object.assign(tables.bracket_games[0], { status: 'final', winner_team_id: '1' });

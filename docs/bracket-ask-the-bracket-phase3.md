@@ -89,3 +89,11 @@ Seven genuine Terra Low requests covered the first-round-complete, quarterfinals
 Read-only production audit used GET-only Supabase requests against official competition 3 and the 111 Group Bracket Challenge league. All 12 teams and 11 frozen entries were present; four first-round results were official and seven games remained. Three entries were eliminated from first, eight had valid first-place witnesses, and all 44 returned rooting rows were checked. Every witness and rooting row excluded the four official finals. The forecast used an existing recorded rating input dated 2026-12-19T21:33:34.121Z and was available at the audit time. No provider refresh, production write, or AI request using production data was performed.
 
 The additional genuine requests cost $0.025765 in reported generation usage and $0.052676 in conservatively accounted charges. The combined previous ledger charge is $0.283277 of the approved $0.35 local lifetime budget, leaving $0.066723. The existing higher-priority production tournament and monthly caps have not been altered.
+
+## Terra Low Fast-mode comparison
+
+The focused local comparison used the optimized request path and the same fictional semifinal conversation on Standard and Fast. The existing API project returned the requested Fast service tier for every paid Fast response.
+
+Four paired paid questions averaged 4.50 seconds on Standard and 3.01 seconds on Fast, including local reservation and reconciliation. Two direct factual questions per tier required no model calls. The comparison reported $0.053278 in model-token cost and conservatively accounted for $0.105432, within the separately approved $0.25 test budget.
+
+For the next approved release, prefer `ASK_BRACKET_SERVICE_TIER=fast` with the existing Terra/Low settings. Leaving the variable unset or setting it to `default` retains Standard service. Fast reserves $0.342 per full four-call turn compared with Standard's $0.171, including conservative token-count allowances. Reconciliation uses returned service-tier and token evidence, including Standard downgrades, with conservative accounting if the actual tier is unreported. The tournament and application monthly caps remain $3 and $5. No database migration or project-wide OpenAI tier change is needed.

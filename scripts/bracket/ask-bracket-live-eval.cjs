@@ -63,7 +63,7 @@ async function main() {
   },{viewedBracket:"entry:2",game:"r1-1"});
   }
   let tools=makeTools();
-  const provider=openAiProvider(config.apiKey,config.model);
+  const provider=openAiProvider(config.apiKey,config.model,config.serviceTier);
   const followups = process.argv.includes("--followups");
   const prior=recheck ? [{question:"Who picked River Rebels?",calls:[{tool:"find_picks",team:"River Rebels",game:"r1-1"}]}] : followups ? [{ question: "Who picked River Rebels?", calls: [{tool:"find_picks",team:"River Rebels",game:"r1-1"}] }] : [];
   let index=0;

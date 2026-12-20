@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { AskBracketButton } from "./assistant/AskBracketProvider";
 
 import FootballGameCenter, { type FootballGameDetail } from "@/components/live-scores/FootballGameCenter";
 import type { LiveScoreGame } from "@/components/live-scores/LiveScoreCard";
@@ -32,7 +31,7 @@ export default function BracketGameCenter({ contestId, game, gameId, gameLabel =
   const externalRequest = !game || isolatedSource ? { data: isolatedSource?.detail ?? null, loading: false, refreshing: false, error: "", refresh: () => undefined } : undefined;
   return <section className="rounded-xl bg-white text-slate-950" aria-label="CFP Game Center">
     {developmentHarness ? <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800">Development ESPN event · not a CFP tournament game</p> : null}
-    <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2"><p className="text-[11px] font-bold text-slate-500">{gameLabel}</p>{gameId && !developmentHarness ? <AskBracketButton contextual /> : null}</div>
+    <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2"><p className="text-[11px] font-bold text-slate-500">{gameLabel}</p></div>
     <FootballGameCenter key={`${contestId}:${game?.espnEventId ?? gameId}`} game={game ?? unboundBracketGame(matchup)} onClose={onBack} presentation="inline"
       request={externalRequest}
       matchupHeader={(detail) => <BracketMatchupHeader matchup={matchup} game={game} detail={detail} />}

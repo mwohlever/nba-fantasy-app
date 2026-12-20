@@ -57,11 +57,11 @@ test("unmapped, provider-unavailable, and mismatched cards retain official teams
   }
 });
 
-test("Live Scores page is round-first, uses the authenticated sync boundary, and polls live and settled games", () => {
+test("Live Scores page is game-state-first, uses the authenticated sync boundary, and polls live and settled games", () => {
   const source = fs.readFileSync(path.join(root, "app/bracket-challenge/[contestId]/live/page.tsx"), "utf8");
   assert.match(source, /\/api\/bracket-challenge\/contests\/\$\{encodeURIComponent\(contestId\)\}\/live/);
   assert.match(source, /rounds\.slice\(\)\.sort\(\(left, right\) => left\.order - right\.order\)/);
-  assert.match(source, /orderedRoundGames\(data\.games, round\.key\)/);
+  assert.match(source, /groupLiveScoreGames\(data\.games\)/);
   assert.match(source, /<BracketLiveScoreCard game=\{game\} onOpenGameCenter=/);
   assert.match(source, /game\.provider\.mappingState === "valid"/);
   assert.match(source, /game\.provider\.game\?\.status === "in"/);
@@ -72,4 +72,21 @@ test("Live Scores page is round-first, uses the authenticated sync boundary, and
   assert.match(source, /mx-auto max-w-5xl space-y-6/);
   assert.match(source, /BracketGameCenter/);
   assert.doesNotMatch(source, /NcaaGameCenterModal|ncaa-pickem/);
+});
+
+test("Live Scores prioritizes live and upcoming games, then latest completed games", () => {
+  const { groupLiveScoreGames } = require("../lib/bracket/liveState.ts");
+  const game = (gameOrder, officialStatus, scheduledAt, status, completedAt) => ({
+    gameOrder, officialStatus, scheduledAt, completedAt, provider: { mappingState: "valid", game: { status } },
+  });
+  const games = [
+    game(1,"final","2026-12-18","in","2026-12-19T02:00Z"),
+    game(2,"scheduled","2026-12-19","post"),
+    game(3,"scheduled","2026-12-20","in"),
+    game(4,"scheduled","2026-12-31","pre"),
+    game(5,"scheduled","2026-12-21","pre"),
+    game(6,"final","2026-12-19","post","2026-12-20T03:00Z"),
+  ];
+  assert.deepEqual(groupLiveScoreGames(games).map(section => [section.key, section.games.map(g=>g.gameOrder)]),
+    [["live",[3]],["upcoming",[5,4]],["completed",[6,1,2]]]);
 });

@@ -125,21 +125,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ con
     const turnSignal = AbortSignal.any([signal, AbortSignal.timeout(timeLeft)]);
     const currentGame = typeof game === "string" && tools.games.some((row) => row.gameId === game) ? game : undefined;
     const result = await runAssistantTurn({ tools, viewedBracket: access.viewedBracket, currentGame, question: body.question.trim(),
-      currentPage: body.page as string | undefined, prior, config, provider: openAiProvider(config.apiKey, config.model), signal: turnSignal, trace, verifyCurrent: access.verifyCurrent });
+      currentPage: body.page as string | undefined, prior, config, provider: openAiProvider(config.apiKey, config.model, config.serviceTier), signal: turnSignal, trace, verifyCurrent: access.verifyCurrent });
     // Reconciliation failure leaves the durable maximum reservation charged.
     const settleStart = performance.now();
     const settled = await settleAssistantBudget(body.requestId, userId, result.usage, result.kind !== "unsupported");
     trace("budget_settlement", performance.now() - settleStart);
-    trace("total", performance.now() - started);
-    if (process.env.ASK_BRACKET_TRACE_LATENCY === "true") console.info("Assistant timing", JSON.stringify({model: config.model, effort: config.effort, timing}));
     if (!settled) return response("Ask the Bracket is temporarily unavailable.", 503);
-    if (turnSignal.aborted || !await access.verifyCurrent()) return response("The bracket information changed or the request timed out. Please ask again.", 409);
+    const finalCheckStart = performance.now();
+    const current = !turnSignal.aborted && await access.verifyCurrent();
+    trace("delivery_authorization", performance.now() - finalCheckStart);
+    if (!current) return response("The bracket information changed or the request timed out. Please ask again.", 409);
     const links = result.facts.flatMap((fact) => {
       if (!result.linkFactIds.includes(fact.id) || !fact.link) return [];
       const href = access.linkFor(fact.link.ref, fact.link.destination, fact.link.gameId);
       return href ? [{ href, label: fact.link.destination === "bracket" ? "View Bracket" : fact.link.destination === "game" ? "Game Implications" : "View Insights" }] : [];
     }).filter((link, index, all) => all.findIndex((candidate) => candidate.href === link.href) === index);
     const continuation = writeContinuation([...prior, result.turn], scope, config.contextSecret);
+    trace("total", performance.now() - started);
+    if (process.env.ASK_BRACKET_TRACE_LATENCY === "true") console.info("Assistant timing", JSON.stringify({model: config.model, effort: config.effort, serviceTier: config.serviceTier, calls: result.usage.calls, timing}));
     return NextResponse.json({ status: result.kind, answer: result.text, links, continuation,
       evidence: result.facts.map(({ id, kind, text }) => ({ id, kind, text })), asOf: tools.metadata.asOf,
       resultsVersion: tools.metadata.resultsVersion, probabilityModel: tools.metadata.probabilityModel, privacyKey: privacy,

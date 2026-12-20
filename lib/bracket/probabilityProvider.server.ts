@@ -5,7 +5,7 @@ import { probabilityModelVersion, probabilityRefreshMs, type ProbabilitySnapshot
 type ProviderRow = Record<string, unknown>;
 type ProviderSnapshotResult =
   | { status: "available"; snapshot: ProbabilitySnapshot; identities: { providerId: string; school: string; sourceId?: string }[] }
-  | { status: "unavailable"; reason: "not_configured" | "provider_unavailable" };
+  | { status: "unavailable"; reason: "not_configured" | "provider_unavailable"; failedAt?: number };
 
 async function providerGet(sport: ProbabilitySport, path: string, params: Record<string, string>, key: string): Promise<unknown> {
   const base = sport === "college_football" ? "https://api.collegefootballdata.com" : "https://api.collegebasketballdata.com";
@@ -77,22 +77,35 @@ async function acquire(sport: ProbabilitySport, season: number): Promise<Provide
       if (away) { away.games++; away.scored += game.awayPoints; away.allowed += game.homePoints; }
     }
     return { status: "available", snapshot: { sport, season, teams, observedAt: new Date(now).toISOString(), modelVersion: probabilityModelVersion }, identities };
-  } catch {
-    // Do not expose credentials, provider response bodies or guessed values.
-    return { status: "unavailable", reason: "provider_unavailable" };
+  } catch (error) {
+    // Keep a short shared retry interval during outages to protect the API allowance.
+    console.warn("Bracket rating refresh failed", error instanceof Error && /^Probability provider HTTP \d+\.$/.test(error.message) ? error.message : "Invalid or unavailable provider data");
+    return { status: "unavailable", reason: "provider_unavailable", failedAt: Date.now() };
   }
 }
 
 /** One public data snapshot per sport and season, shared across Groups. A
  * scheduled caller can warm this cache; private contest results stay outside it.
  * Only the authorized, post-lock competition read path calls it. */
-const cachedAcquire = unstable_cache(acquire, ["bracket-probability-provider", probabilityModelVersion], {
+const cachedAcquire = unstable_cache(acquire, ["bracket-probability-provider-recovery", probabilityModelVersion], {
   revalidate: probabilityRefreshMs / 1000,
+});
+// A cached failure can be retried during the day without changing the normal
+// successful snapshot's 24-hour cache lifetime or hammering the free API.
+const recoveryInterval = 60 * 60 * 1000;
+const cachedRecovery = unstable_cache(acquire, ["bracket-probability-provider-retry", probabilityModelVersion], {
+  revalidate: recoveryInterval / 1000,
 });
 
 export async function loadProbabilitySnapshot(sport: ProbabilitySport, season: number): Promise<ProviderSnapshotResult> {
   if (!process.env.CFBD_API_KEY) return { status: "unavailable", reason: "not_configured" };
-  return cachedAcquire(sport, season);
+  try {
+    const result = await cachedAcquire(sport, season);
+    if (result.status === "unavailable" && result.failedAt !== undefined && Date.now() - result.failedAt >= recoveryInterval) {
+      return await cachedRecovery(sport, season);
+    }
+    return result;
+  } catch { return { status: "unavailable", reason: "provider_unavailable" }; }
 }
 
 /** The caller supplies an explicitly verified tournament identity crosswalk. */

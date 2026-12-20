@@ -21,7 +21,13 @@ const { bracketMatchupFacts, unboundBracketGame } = require('../lib/bracket/game
 const { validateBracketResults, scoreBracket } = require('../lib/bracket/scoring.ts');
 const { validateBracketPicks } = require('../lib/bracket/topology.ts');
 const Center = require('../components/bracket/BracketGameCenter.tsx').default;
+const load = Module._load;
+Module._load = function(request, ...args) {
+  if (request === 'server-only') return {};
+  return load.call(this, request, ...args);
+};
 const CfpSimulationPage = require('../app/dev/cfp-simulation/page.tsx').default;
+Module._load = load;
 Module._resolveFilename = resolve;
 const team = seed => `sim-team-${seed}`;
 const fixture = sim.simulationTopology;

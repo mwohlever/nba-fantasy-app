@@ -8,11 +8,11 @@ import GamesToWatchPanel from "./GamesToWatchPanel";
 import BracketGameCenter from "./BracketGameCenter";
 import type { ImplicationsDataSource } from "./BracketGameImplications";
 import type { ImplicationSubject } from "@/lib/bracket/gameImplications.server";
-import type { BracketGameCenterTab } from "@/lib/bracket/liveState";
+import { groupLiveScoreGames, type BracketGameCenterTab } from "@/lib/bracket/liveState";
 import { correctSimulationChampionshipTotal, initialSimulationState, prepareSimulationMatchup, simulationMatchup, simulationResponse,
   simulationStandings, simulationWatch, simulationInsights, simulationTopology, simulationTeams, transitionSimulation, simulationPresets, loadSimulationPreset, type SimulationPhase, type SimulationRatingsState } from "@/lib/bracket/simulation";
 import { resolveBracketGame } from "@/lib/bracket/topology";
-import { AskBracketButton, AskBracketProvider } from "./assistant/AskBracketProvider";
+import { AskBracketProvider } from "./assistant/AskBracketProvider";
 import { simulationAssistantTransport, type SimulatorAssistantMode } from "./assistant/simulationTransport";
 import type { AssistantPage } from "@/lib/bracket/assistant/presentation";
 
@@ -33,6 +33,11 @@ export default function BracketTournamentSimulation({ genuineAvailable = false }
   const ready = legalTeams.every(Boolean);
   const phase = state.phases[gameId] ?? "pregame";
   const data = simulationMatchup(state, gameId);
+  const liveSections = groupLiveScoreGames(simulationTopology.games.map((game, index) => {
+    const { matchup, provider } = simulationMatchup(state, game.id);
+    return { ...game, ...matchup, scheduledAt: new Date(Date.UTC(2026, 11, 18 + index)).toISOString(),
+      provider: provider ? { mappingState: "valid", game: provider } : { mappingState: "unmapped" } };
+  }));
   const source = useMemo<ImplicationsDataSource>(() => ({
     version: `${state.revision}:${state.preset ?? "default"}:${contestLocked}:${ratingsState}`,
     list: async () => simulationResponse(state, undefined, undefined, !contestLocked),
@@ -76,7 +81,7 @@ export default function BracketTournamentSimulation({ genuineAvailable = false }
   const reset = () => { setAssistantEpoch((value) => value + 1); setPreviousProbabilityState(null); setRatingsState("available"); setState(initialSimulationState()); setGameId("r1-1"); setEntryId(1); setTab("implications"); setContestLocked(true); setError(""); setShowGame(true); };
   return <AskBracketProvider activeGroupId={assistantGroup} identityScope={`${assistantEpoch}:${genuineAi}:${assistantModel}:${assistantEffort}`} page={assistantContext} source={assistantSource} onLink={assistantLink} simulator genuinePreview={genuineAi}><main className="bracket-live-page min-h-screen bg-slate-950 px-3 py-5 pb-24 text-slate-100 sm:px-4 sm:py-6">
     <div className="mx-auto max-w-5xl space-y-4">
-      <header className="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3"><img src="/logos/logo_all_sports.png" alt="111 Sports" className="h-10 w-10 object-contain" /><div className="min-w-0 flex-1"><h1 className="text-lg font-black">111 Sports · CFP Game Center</h1><p className="text-xs text-amber-300">SIMULATION — NOT REAL RESULTS</p></div><AskBracketButton compact /></header>
+      <header className="flex items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3"><img src="/logos/logo_all_sports.png" alt="111 Sports" className="h-10 w-10 object-contain" /><div className="min-w-0 flex-1"><h1 className="text-lg font-black">111 Sports · CFP Game Center</h1><p className="text-xs text-amber-300">SIMULATION — NOT REAL RESULTS</p></div></header>
       <nav aria-label="Simulation Bracket destinations" className="grid grid-cols-5 gap-1 text-xs font-semibold">{(["home", "standings", "bracket", "live", "insights"] as const).map((destination) => <button key={destination} type="button" className="min-h-11 rounded-lg border border-slate-700 px-1" onClick={() => { if (destination === "live") { setDemo("game"); setShowGame(false); } else if (destination === "insights") setDemo("competition"); else setDemo(destination); }}>{destination[0].toUpperCase() + destination.slice(1)}</button>)}</nav>
       <section aria-label="Simulation controls" className="space-y-3 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3">
         <p className="text-xs text-amber-100">Fictional entrants and teams. Everything stays in this tab’s memory; reset or reload starts over.</p>
@@ -156,7 +161,7 @@ export default function BracketTournamentSimulation({ genuineAvailable = false }
       {showGame ? <BracketGameCenter contestId="cfp-simulation" gameId={gameId} game={data.provider} matchup={data.matchup}
         gameLabel={`${round(selected.roundKey)} · Game ${selected.gameOrder} · Simulation`} tab={tab} onTabChange={setTab}
         selection={{ entryId }} selectionRequested onSelectionChange={onSelectionChange} isolatedSource={isolatedSource}
-        onBack={() => setShowGame(false)} /> : <section className="grid gap-2 sm:grid-cols-2" aria-label="Simulation games">{simulationTopology.games.map((game) => <button type="button" key={game.id} onClick={() => { setGameId(game.id); setShowGame(true); }} className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-4 text-left font-bold">{round(game.roundKey)} · Game {game.gameOrder}</button>)}</section>}
+        onBack={() => setShowGame(false)} /> : <section className="space-y-4" aria-label="Simulation games">{liveSections.map((section) => <section key={section.key}><h2 className="mb-2 font-bold">{section.label}</h2><div className="grid gap-2 sm:grid-cols-2">{section.games.map((game) => <button type="button" key={game.id} onClick={() => { setGameId(game.id); setShowGame(true); }} className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-4 text-left font-bold">{round(game.roundKey)} · Game {game.gameOrder}</button>)}</div></section>)}</section>}
       </>}
       {contestLocked ? <section className="border-t border-slate-700 pt-3" aria-label="Simulated scoring"><h2 className="text-xs font-bold text-slate-400">Fictional contest · current points / points still possible</h2><div className="mt-2 grid gap-2 sm:grid-cols-4">{simulationStandings(state).map((entry) => <p key={entry.id} className="text-xs"><strong>{entry.label}</strong><br />{entry.pointsEarned} earned · {entry.pointsStillAvailable} still possible{entry.prediction != null ? <><br />Championship prediction {entry.prediction}</> : null}</p>)}</div></section> : null}
     </div>
