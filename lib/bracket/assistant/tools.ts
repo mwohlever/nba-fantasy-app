@@ -60,7 +60,29 @@ export function createAssistantTools(snapshot: AssistantSnapshot, context: { vie
     : { status: "unavailable", reason: snapshot.pool === "pre_lock" ? "pre_lock" : "snapshot_pending" };
   const ordered = orderedBracketGames(topology);
   const teamNames = Object.fromEntries(teams.map((team) => [team.providerTeamId, team.displayName]));
-  const teamName = (id: string) => teamNames[id] ?? id;
+  const shortNames = Object.fromEntries(teams.map((team) => [team.providerTeamId, implicationTeamName(teamNames, team.providerTeamId)]));
+  const teamName = (id: string) => {
+    const short = shortNames[id];
+    if (!short) return teamNames[id] ?? id;
+    // Keep the official label when a school name would identify multiple teams.
+    const ambiguous = teams.some((team) => team.providerTeamId !== id &&
+      [shortNames[team.providerTeamId], team.displayName].some((name) => normalize(name) === normalize(short)));
+    return ambiguous ? teamNames[id] : short;
+  };
+  const conversationalTeams = teams.map((team) => ({
+    id: team.providerTeamId, name: teamName(team.providerTeamId),
+    officialName: team.displayName, abbreviation: team.abbreviation,
+  }));
+  function conversationalProse(text: string) {
+    // Normalize exact known team aliases only. Never shorten a participant
+    // name or a team whose short name would be ambiguous in this field.
+    for (const team of conversationalTeams) {
+      if (team.name === team.officialName || brackets.some((entry) => normalize(displayName(entry)) === normalize(team.officialName))) continue;
+      const escaped = team.officialName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"), () => team.name);
+    }
+    return text;
+  }
   const groupReady = snapshot.pool === "available";
   const cohort = groupReady ? brackets.flatMap((entry) => entry.id === null ? [] : [{ ...entry, id: entry.id }]) : [];
   const readyGames = ordered.filter((game) => !results[game.id] && resolveBracketGame(topology, game.id, results).teamIds.every(Boolean));
@@ -198,7 +220,7 @@ export function createAssistantTools(snapshot: AssistantSnapshot, context: { vie
         if (selectedGame && !ordered.some((game) => game.id === selectedGame)) return unavailable("unknown_game");
         const relevant = ordered.filter((game) => (!selectedGame || game.id === selectedGame) && (!question.round || normalize(game.roundKey) === normalize(question.round)));
         if (!relevant.length) return unavailable("unknown_round");
-        return answer({ team: team?.displayName ?? null, games: relevant.map((game) => ({ gameId: game.id, round: game.roundKey,
+        return answer({ team: team ? teamName(team.providerTeamId) : null, games: relevant.map((game) => ({ gameId: game.id, round: game.roundKey,
           officialMatchup: resolveBracketGame(topology, game.id, results).teamIds.map((id) => id ? teamName(id) : null),
           picks: brackets.flatMap((entry) => {
             const picked = entry.picks[game.id];
@@ -250,7 +272,7 @@ export function createAssistantTools(snapshot: AssistantSnapshot, context: { vie
       default: return unavailable("unsupported_tool");
     }
   }
-  return { metadata, participants: brackets.map(publicBracket), teams, games: gameCatalog, matchingTeams, run };
+  return { metadata, participants: brackets.map(publicBracket), teams, conversationalTeams, teamName, conversationalProse, games: gameCatalog, matchingTeams, run };
 }
 
 /** Runtime allowlist for future model tool calls. Scope is fixed by the server factory. */

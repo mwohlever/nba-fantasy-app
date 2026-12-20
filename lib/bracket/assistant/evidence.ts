@@ -39,7 +39,7 @@ export function evidenceFacts(tools: Tools, question: AssistantQuestion, result:
   function add(kind: EvidenceFact["kind"], text: string, link?: EvidenceFact["link"], condition?: GameCondition, requiredOutcome?: GameCondition) {
     facts.push({ kind, text, ...(link ? { link } : {}), ...(condition ? { condition } : {}), ...(requiredOutcome ? { requiredOutcome } : {}) });
   }
-  const school = (id: string | null | undefined) => id ? tools.teams.find((team) => team.providerTeamId === id)?.displayName ?? id : "no pick";
+  const school = (id: string | null | undefined) => id ? tools.teamName(id) : "no pick";
   const match = (gameId: string) => {
     const game = tools.games.find((row) => row.gameId === gameId);
     return game?.teams.every(Boolean) ? game.teams.map((team) => team!.name).join(" vs. ") : game ? roundName(game.round) : "the game";
@@ -130,7 +130,7 @@ export function evidenceFacts(tools: Tools, question: AssistantQuestion, result:
   if (result.status === "unavailable") return [{ kind: "unavailable", text: unavailableMessages[result.reason] ?? "That analysis isn't available right now." }];
   if (result.status === "clarification_required") {
     const options = result.kind === "participant" ? tools.participants.filter((p) => result.options.some((option) => (option as { ref?: string }).ref === p.ref)).map((p) => p.name)
-      : result.kind === "team" ? result.options.map((option) => (option as { displayName: string }).displayName)
+      : result.kind === "team" ? result.options.map((option) => tools.teamName((option as { providerTeamId: string }).providerTeamId))
       : tools.games.filter((game) => game.teams.every(Boolean)).map((game) => match(game.gameId));
     return [{ kind: "clarification", text: options.length ? `Which ${result.kind} did you mean? ${options.slice(0, 12).join(", ")}.` : `I couldn't identify an accessible ${result.kind}. Could you clarify?` }];
   }

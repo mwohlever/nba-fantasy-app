@@ -823,3 +823,53 @@ test("pre-lock rooting prefetch retains authorized scoring-only guidance", async
   assert.equal(answer.result.turn.calls[0].tool,"rooting_interests");
   assert.equal(answer.result.kind,"answer");
 });
+
+test("assistant uses unambiguous conversational team names in evidence, direct answers, and reviewed prose", async () => {
+  const { snapshot } = fixture("opposed");
+  // Real provider-style IDs let the existing school-name resolver run; all
+  // bracket topology, picks and conditional forecast identities stay aligned.
+  const official = JSON.parse(JSON.stringify(snapshot).replace(/sim-team-(\d+)/g, (_, n) => String(1000+Number(n))));
+  const names = ["Georgia Bulldogs","Ohio State Buckeyes","Texas Tech Red Raiders","BYU Cougars","Notre Dame Fighting Irish","Miami Hurricanes","Boise State Broncos","Wake Forest Demon Deacons","Tennessee Volunteers","Indiana Hoosiers","Iowa Hawkeyes","Utah Utes"];
+  official.teams.forEach((team,index)=>{team.displayName=names[index];});
+  const tools = createAssistantTools(official, { viewedBracket:"entry:2", game:"sf-1" });
+  const { evidenceFacts }=require("../lib/bracket/assistant/evidence.ts");
+  assert.deepEqual(tools.conversationalTeams.map(team=>team.name), ["Georgia","Ohio State","Texas Tech","BYU","Notre Dame","Miami","Boise State","Wake Forest","Tennessee","Indiana","Iowa","Utah"]);
+  const direct = await ask(tools,"Who picked Wake Forest?",[],{currentGame:"sf-1"});
+  assert.equal(direct.result.kind,"answer");
+  assert.equal(direct.result.usage.calls,0);
+  assert.match(direct.result.text,/Wake Forest.*Jordan/);
+  assert.doesNotMatch(direct.result.text,/Demon Deacons/);
+  assert.deepEqual(tools.run({tool:"find_picks",team:"Wake Forest Demon Deacons"}),tools.run({tool:"find_picks",team:"Wake Forest"}));
+  const question={tool:"rooting_interests",participant:"me"};
+  const evidence=evidenceFacts(tools,question,tools.run(question),"Who should I root for tonight?");
+  assert.ok(evidence.some(fact=>fact.text.includes("Notre Dame")));
+  assert.ok(evidence.every(fact=>!names.some(name=>fact.text.includes(name))));
+  const answer=await ask(tools,"Who should I root for tonight?",[input=>{
+    const context=JSON.parse(input.input[0].content);
+    assert.ok(context.context.teams.some(team=>team.name==="Notre Dame"));
+    const fact=returnedFacts(input).find(f=>f.kind==="exact"&&f.text.includes("Notre Dame"));
+    assert.ok(fact);
+    return proposed("You need Notre Dame Fighting Irish to win to stay in contention for 1st.",[fact.id]);
+  },input=>{
+    const review=JSON.parse(input.input[0].content);
+    assert.equal(review.proposed,"You need Notre Dame to win to stay in contention for 1st.");
+    assert.ok(review.teamAliases.some(([short,full])=>short==="Notre Dame"&&full==="Notre Dame Fighting Irish"));
+    return verdict(true);
+  }],{currentGame:"sf-1",prior:[direct.result.turn]});
+  assert.equal(answer.result.text,"You need Notre Dame to win to stay in contention for 1st.");
+  const fallback=await ask(tools,"Who should I root for tonight?",[input=>{
+    const fact=returnedFacts(input).find(f=>f.kind==="exact"&&f.text.includes("Notre Dame"));
+    return proposed("You need Notre Dame Fighting Irish to win to stay in contention for 1st.",[fact.id]);
+  },verdict(false)],{currentGame:"sf-1"});
+  assert.match(fallback.result.text,/Notre Dame to win/);
+  assert.doesNotMatch(fallback.result.text,/Fighting Irish/);
+  official.teams[11].displayName="Miami RedHawks";
+  const ambiguous=createAssistantTools(official,{game:"sf-1"});
+  assert.equal(ambiguous.teamName("1006"),"Miami Hurricanes");
+  assert.equal(ambiguous.teamName("1012"),"Miami RedHawks");
+  assert.equal(ambiguous.run({tool:"find_picks",team:"Miami"}).status,"clarification_required");
+  official.teams[11].displayName="Miami (OH) RedHawks";
+  const qualified=createAssistantTools(official,{game:"sf-1"});
+  assert.equal(qualified.teamName("1006"),"Miami");
+  assert.equal(qualified.teamName("1012"),"Miami (OH)");
+});
