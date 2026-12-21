@@ -3,7 +3,8 @@ import { assistantLimits } from "./config";
 import type { AssistantQuestion } from "./tools";
 import type { EvidenceFact, GameCondition } from "./evidence";
 
-export type ConversationTurn = { question: string; reply?: string; conversational?: boolean; snapshot?: string; hypothesis?: GameCondition; requiredOutcome?: GameCondition; evidence?: Pick<EvidenceFact, "kind" | "text">[]; calls: AssistantQuestion[]; focus?: { ref: string; gameId?: string }[] };
+export type PlacementFocus = { metric: "first" | "top2" | "top3"; participant: string; teamId?: string };
+export type ConversationTurn = { question: string; reply?: string; placement?: PlacementFocus; conversational?: boolean; snapshot?: string; hypothesis?: GameCondition; requiredOutcome?: GameCondition; evidence?: Pick<EvidenceFact, "kind" | "text">[]; calls: AssistantQuestion[]; focus?: { ref: string; gameId?: string }[] };
 export type ConversationScope = { userId: string; groupId: string; contestId: string; privacy: string };
 type Continuation = { scope: ConversationScope; expires: number; turns: ConversationTurn[] };
 

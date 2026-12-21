@@ -661,14 +661,11 @@ test("hypothetical outcome persists into Top 3 follow-up and only conditional ev
     return finalAnswer([eliminated.id]);
   }], {currentGame:"sf-1",prior:[first.result.turn]});
   assert.deepEqual(loss.result.turn.hypothesis,{gameId:"sf-1",winnerTeamId:"sim-team-8"});
-  const third = await ask(tools,"but still have a chance for top 3 if that happens?",[input=>{
-    const facts=preloaded(input);
-    assert.equal(facts.length,1);
-    assert.match(facts[0].text,/If River Rebels wins, your estimated chance of Top 3 is 100%/);
-    return finalAnswer([facts[0].id]);
-  }],{currentGame:"sf-1",prior:[first.result.turn,loss.result.turn]});
-  assert.match(third.result.text,/If River Rebels wins.*Top 3 is 100%/);
-  assert.equal(third.result.usage.calls,1);
+  const third = await ask(tools,"but still have a chance for top 3 if that happens?",[], {currentGame:"sf-1",prior:[first.result.turn,loss.result.turn]});
+  assert.match(third.result.text,/If River Rebels wins against Forest Owls.*Top 3 would remain about 100%/);
+  assert.equal(third.result.usage.calls,0);
+  assert.equal(third.counts.length,0);
+  assert.deepEqual(third.result.turn.hypothesis,{gameId:"sf-1",winnerTeamId:"sim-team-8"});
 });
 
 test("obvious feedback and thanks use no model or bracket tools", async () => {
@@ -990,4 +987,89 @@ test("a conversational model response with fresh evidence still receives full fa
   ],{currentGame:"sf-1"});
   assert.match(result.result.text,/still got a shot at beating Jordan/);
   assert.equal(result.result.turn.conversational,undefined);
+});
+
+test("explicit finishing probability questions select one authorized outcome without invoking AI", async () => {
+  const {snapshot,tools}=fixture("opposed");
+  const {probabilityPercent}=require("../lib/bracket/probabilityPresentation.ts");
+  const baseline=snapshot.forecast.entries.find(row=>row.entryId===1);
+  const outcomes=snapshot.forecast.conditional.find(row=>row.gameId==="sf-1").outcomes;
+  const scope={userId:"fixture-user",groupId:snapshot.groupId,contestId:snapshot.contestId,privacy:"frozen"};
+  const secret="s".repeat(40);
+  let prior=[];
+  const questions=[
+    ["What are my chances of finishing in the Top 3?","top3",null,1],
+    ["What are my chances of top 3 if Forest Owls loses?","top3","sim-team-8",1],
+    ["What about Top 2?","top2","sim-team-8",1],
+    ["What if they win instead?","top2","sim-team-5",1],
+    ["What about Jordan?","top2","sim-team-5",2],
+    ["What are my chances of finishing first if River Rebels wins?","firstOrShared","sim-team-8",1],
+    ["What are Jordan's chances of Top 3 if Forest Owls wins?","top3","sim-team-5",2],
+    ["If Forest Owls loses to River Rebels, what are my odds of Top 2?","top2","sim-team-8",1],
+    ["What are the chances that Jordan finishes third if River Rebels wins?","top3","sim-team-8",2],
+    ["What would Forest Owls losing mean for my Top 3 chances?","top3","sim-team-8",1],
+  ];
+  for(const [question,metric,winner,entryId] of questions){
+    const result=await ask(tools,question,[],{currentGame:"sf-1",prior});
+    assert.equal(result.result.kind,"answer",question);
+    assert.equal(result.result.usage.calls,0,question);
+    assert.equal(result.counts.length,0,question);
+    const current=snapshot.forecast.entries.find(row=>row.entryId===entryId)[metric];
+    const conditional=winner ? outcomes.find(row=>row.teamId===winner).entries.find(row=>row.entryId===entryId)[metric] : current;
+    assert.ok(result.result.text.includes(probabilityPercent(conditional)),question);
+    if(winner){
+      assert.deepEqual(result.result.turn.hypothesis,{gameId:"sf-1",winnerTeamId:winner});
+      if(probabilityPercent(current)!==probabilityPercent(conditional)){
+        assert.ok(result.result.text.includes(probabilityPercent(current)),question);
+        assert.match(result.result.text,conditional>current?/would rise/:/would drop/,question);
+      }
+    }
+    assert.equal(result.result.facts.length,1);
+    assert.equal(result.result.facts[0].link.ref,"entry:"+entryId);
+    prior=readContinuation(writeContinuation([...prior,result.result.turn],scope,secret),scope,secret);
+  }
+  assert.ok(baseline.top3>=baseline.top2);
+});
+
+test("placement retry recovers the exact earlier conditional request and ambiguous or private questions clarify", async()=>{
+  const {tools}=fixture("opposed");
+  const failed={question:"What are my chances of top 3 if Forest Owls loses?",calls:[{tool:"game_implications",participant:"me",game:"sf-1"}]};
+  const retry=await ask(tools,"You can figure that out",[],{prior:[failed],currentGame:"sf-1"});
+  assert.equal(retry.result.kind,"answer");
+  assert.equal(retry.result.usage.calls,0);
+  assert.match(retry.result.text,/If Forest Owls loses to River Rebels/);
+  assert.deepEqual(retry.result.turn.hypothesis,{gameId:"sf-1",winnerTeamId:"sim-team-8"});
+  for(const question of ["What are my chances of Top 3 if an unknown team loses?","What are my chances of Top 3 if that happens?","What are the chances of Top 3?"]){
+    const result=await ask(tools,question,[],{currentGame:"sf-1"});
+    assert.equal(result.result.kind,"clarification",question);
+    assert.equal(result.result.usage.calls,0);
+  }
+  const multiple=await ask(fixture("exact-multiple").tools,"What are my chances of Top 3?",[]);
+  assert.equal(multiple.result.kind,"clarification");
+  const prelock=await ask(fixture("opposed","pre_lock").tools,"What are Jordan's chances of Top 3 if Forest Owls loses?",[]);
+  assert.equal(prelock.result.kind,"clarification");
+  assert.doesNotMatch(prelock.result.text,/\d+%/);
+  const stale=await ask(tools,"What are my chances of Top 3?",[],{verifyCurrent:async()=>false});
+  assert.equal(stale.result.kind,"unsupported");
+  assert.doesNotMatch(stale.result.text,/\d+%/);
+});
+
+test("placement parsing preserves the latest topic, disambiguates teams and handles natural condition order", async()=>{
+  const {tools}=fixture("opposed");
+  const direct=await ask(tools,"If Forest Owls loses what are my chances of finishing in the Top 3?",[],{currentGame:"sf-1"});
+  assert.equal(direct.result.kind,"answer");
+  assert.match(direct.result.text,/If Forest Owls loses to River Rebels/);
+  const named=await ask(tools,"How likely is it that Jordan finishes first if Forest Owls wins?",[],{currentGame:"sf-1"});
+  assert.equal(named.result.kind,"answer");
+  assert.equal(named.result.facts[0].link.ref,"entry:2");
+  assert.equal(named.result.usage.calls,0);
+  const {resolvePlacementQuestion}=require("../lib/bracket/assistant/placementQuestion.ts");
+  const pickTopic={question:"Who picked River Rebels?",reply:"Jordan did.",calls:[{tool:"find_picks",team:"River Rebels",game:"sf-1"}]};
+  assert.equal(resolvePlacementQuestion(tools,"What about Jordan?",[direct.result.turn,pickTopic],"sf-1"),null);
+  assert.equal(resolvePlacementQuestion(tools,"What are my chances of finishing outside Top 3?",[],"sf-1"),null);
+  const ambiguous=await ask(tools,"What about Forest Owls?",[],{prior:[direct.result.turn],currentGame:"sf-1"});
+  assert.equal(ambiguous.result.kind,"clarification");
+  const completed=await ask(fixture("championship").tools,"What about Top 2?",[],{prior:[direct.result.turn],currentGame:"sf-1"});
+  assert.equal(completed.result.kind,"clarification");
+  assert.match(completed.result.text,/already decided/);
 });

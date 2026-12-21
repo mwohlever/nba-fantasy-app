@@ -1,4 +1,5 @@
 import type { createAssistantTools, AssistantQuestion } from "./tools";
+import type { PlacementFocus } from "./context";
 import { probabilityChange, probabilityPercent } from "../probabilityPresentation";
 
 type Tools = ReturnType<typeof createAssistantTools>;
@@ -32,7 +33,7 @@ const unavailableMessages: Record<string, string> = {
 const metricName = { first: "1st", top2: "Top 2", top3: "Top 3", firstOrShared: "1st" } as const;
 function roundName(value: string) { return value.replaceAll("_", " "); }
 
-export function evidenceFacts(tools: Tools, question: AssistantQuestion, result: Result, userQuestion = ""): FactDraft[] {
+export function evidenceFacts(tools: Tools, question: AssistantQuestion, result: Result, userQuestion = "", placement?: PlacementFocus & { condition?: GameCondition }): FactDraft[] {
   const facts: FactDraft[] = [];
   const requestedPlacement = /\b(?:top[ -]?3|third)\b/i.test(userQuestion) ? "top3" : /\b(?:top[ -]?2|second)\b/i.test(userQuestion) ? "top2" : null;
   const explicitExample = /\b(?:one (?:possible |example )?path|example (?:winning )?path|a possible path|one way to win|complete (?:remaining.game |winning )?path)\b/i.test(userQuestion);
@@ -135,6 +136,29 @@ export function evidenceFacts(tools: Tools, question: AssistantQuestion, result:
     return [{ kind: "clarification", text: options.length ? `Which ${result.kind} did you mean? ${options.slice(0, 12).join(", ")}.` : `I couldn't identify an accessible ${result.kind}. Could you clarify?` }];
   }
   const data = result.data;
+  if (placement && (question.tool === "bracket_outlook" || question.tool === "game_implications")) {
+    const game = question.tool === "game_implications" ? data as GameData : null;
+    const row = game ? game.current : data as Outlook;
+    const v = voice(row.bracket.ref);
+    const label = placement.metric === "first" ? "1st" : `finishing in the ${metricName[placement.metric]}`;
+    const baseline = row.estimated?.[placement.metric];
+    const branch = game && placement.condition ? game.conditional.find(item => item.teamId === placement.condition?.winnerTeamId) : null;
+    const conditional = branch?.estimated?.find(entry => `entry:${entry.entryId}` === row.bracket.ref)?.[placement.metric];
+    const destination = link(row.bracket.ref, game ? "game" : "insights", game?.gameId);
+    if (typeof baseline !== "number" || game && typeof conditional !== "number") {
+      add("unavailable", `The estimated chance of ${label} for ${v.subject} is unavailable right now.`, destination, placement.condition);
+    } else if (game && branch && typeof conditional === "number") {
+      const losingTeam = tools.games.find(item => item.gameId === game.gameId)?.teams.find(team => team?.id !== branch.teamId);
+      const scenario = losingTeam && placement.teamId === losingTeam.id
+        ? `${school(losingTeam.id)} loses to ${branch.team}` : `${branch.team} wins${losingTeam ? ` against ${school(losingTeam.id)}` : ""}`;
+      const change = percent(baseline) === percent(conditional) ? `would remain about ${percent(conditional)}`
+        : `would ${conditional > baseline ? "rise" : "drop"} from ${percent(baseline)} to ${percent(conditional)}`;
+      add("estimate", `If ${scenario}, ${v.possessive} estimated chance of ${label} ${change}.`, destination, placement.condition);
+    } else if (!game) {
+      add("estimate", `${v.possessiveStart} estimated chance of ${label} is ${percent(baseline)}.`, destination);
+    }
+    return facts;
+  }
   switch (question.tool) {
     case "find_picks": {
       for (const game of (data as PickData).games) {

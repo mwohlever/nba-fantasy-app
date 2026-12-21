@@ -5,6 +5,7 @@ import type { AssistantProvider, ProviderInput, ProviderResponse } from "./provi
 import type { AssistantQuestion, createAssistantTools } from "./tools";
 import { evidenceFacts, type EvidenceFact, type GameCondition } from "./evidence";
 import type { ConversationTurn } from "./context";
+import { resolvePlacementQuestion } from "./placementQuestion";
 
 type Tools = ReturnType<typeof createAssistantTools>;
 export type AssistantTrace = (stage: string, ms: number) => void;
@@ -299,6 +300,37 @@ export async function runAssistantTurn(options: {
       turn.conversational = true;
       trace("social_acknowledgment", 0);
       return { kind: "answer", text: social, facts: [], linkFactIds: [], turn, usage };
+    }
+    const placement = resolvePlacementQuestion(tools, options.question, options.prior, options.currentGame);
+    if (placement && !signal.aborted) {
+      if ("clarification" in placement) {
+        if (!await verifyCurrent() || signal.aborted) return fallback("The bracket information changed. Please ask again.");
+        turn.reply = placement.clarification;
+        return { kind: "clarification", text: placement.clarification, facts: [], linkFactIds: [], turn, usage };
+      }
+      const { request } = placement;
+      const query: AssistantQuestion = request.condition
+        ? { tool: "game_implications", participant: request.participant, game: request.condition.gameId }
+        : { tool: "bracket_outlook", participant: request.participant };
+      const started = performance.now();
+      const result = tools.run(query);
+      turn.calls.push(query);
+      const draft = evidenceFacts(tools, query, result, options.question, request)[0];
+      trace("tool_execution", performance.now() - started);
+      if (draft && await verifyCurrent() && !signal.aborted) {
+        const fact: EvidenceFact = { id: "f1", ...draft };
+        turn.reply = fact.text;
+        if (fact.kind === "estimate") {
+          turn.placement = { metric: request.metric, participant: fact.link?.ref ?? request.participant, teamId: request.teamId };
+          turn.hypothesis = request.condition;
+          if (fact.link) turn.focus = [{ ref: fact.link.ref, ...(fact.link.gameId ? { gameId: fact.link.gameId } : {}) }];
+          if (snapshot) turn.evidence = [{ kind: fact.kind, text: fact.text }];
+        }
+        trace("direct_verified_answer", 0);
+        return { kind: fact.kind === "clarification" ? "clarification" : fact.kind === "unavailable" ? "unsupported" : "answer",
+          text: fact.text, facts: [fact], linkFactIds: fact.link ? [fact.id] : [], turn, usage };
+      }
+      return fallback("The bracket information changed or the estimate is unavailable. Please try again.");
     }
     if (prefetch && !signal.aborted) {
       const game = forcedCondition?.gameId ?? options.currentGame;
